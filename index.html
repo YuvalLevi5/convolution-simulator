@@ -267,6 +267,12 @@
   .overlap-main{margin:0;font-size:1.02rem}
   .overlap-why{margin:4px 0 0;color:var(--muted);font-size:.95rem}
   .overlap-note .mono{font-weight:600;white-space:nowrap}
+  /* a long formula (the integral equation) is one LTR isolate; it may
+     wrap between its chunks (between integrals, between union ranges)
+     instead of overflowing a narrow screen, but a chunk never breaks
+     inside itself, so dτ cannot be orphaned on the next line */
+  .overlap-note .mono.math-wrap{white-space:normal}
+  .overlap-note .math-chunk{white-space:nowrap}
   canvas.plot{display:block;width:100%;height:190px;touch-action:pan-y;cursor:ew-resize}
   canvas.plot.out{height:205px}
 
@@ -2447,8 +2453,12 @@
     }
   }
 
-  function mathSpan(s){
-    return '<bdi class="mono" dir="ltr">'+s+'</bdi>';
+  // one formula = one LTR isolate inside the Hebrew sentence. Never
+  // split a formula into adjacent mathSpans (y(t) = in one, the
+  // integral in the next): the RTL paragraph reverses the visual
+  // order of neighbouring isolates and the formula reads backwards.
+  function mathSpan(s,cls){
+    return '<bdi class="mono'+(cls?" "+cls:"")+'" dir="ltr">'+s+'</bdi>';
   }
   function impulseContrib(t){
     var sum=0;
@@ -2512,7 +2522,18 @@
     if(isDisc()&&sg.lo===sg.hi)return varName+" = "+trimNum(sg.lo);
     return varName+" ∈ ["+sg.loExpr+", "+sg.hiExpr+"]";
   }
-  function integralHtml(segs,extra){
+  // a formula made of unbreakable chunks joined by an operator, as a
+  // single LTR isolate that may wrap only between chunks
+  function chunkedMathSpan(chunks,sep){
+    return mathSpan(chunks.map(function(c){
+      return '<span class="math-chunk">'+c+"</span>";
+    }).join(sep),"math-wrap");
+  }
+  // the integral/sum over the overlap segments, one chunk per segment
+  // (plus a chunk for an impulse contribution, when there is one);
+  // the caller joins the chunks inside a single mathSpan, so several
+  // segments joined by + stay in left-to-right order
+  function integralChunks(segs,extra){
     var disc=isDisc();
     var parts=segs.map(function(sg){
       var lo=sg.lo===-Infinity?"−∞":sg.loExpr;
@@ -2522,8 +2543,8 @@
         (disc?"k="+lo:lo)+'</span></span></span> '+
         (disc?"x[k]·h[n−k]":"x(τ)·h(t−τ) dτ");
     });
-    if(extra)parts[parts.length-1]+=extra;
-    return parts.map(mathSpan).join(" + ");
+    if(extra)parts.push(extra);
+    return parts;
   }
   function boundClause(src,isLo){
     var edge=isLo?"הגבול התחתון":"הגבול העליון";
@@ -2551,9 +2572,7 @@
 
     var main;
     if(segs.length){
-      var segHtml=segs.map(function(sg){
-        return mathSpan(segRangeText(sg));
-      }).join(" ∪ ");
+      var segHtml=chunkedMathSpan(segs.map(segRangeText)," ∪ ");
       var symbolic=segs.some(function(sg){
         return (sg.loExpr&&sg.loExpr.indexOf(S.time)>=0)||
                (sg.hiExpr&&sg.hiExpr.indexOf(S.time)>=0);
@@ -2569,21 +2588,29 @@
           paren=" (כרגע "+mathSpan("k = "+values.map(trimNum).join(", "))+
                 ")";
         else if(symbolic)
-          paren=" (כרגע "+segs.map(function(sg){
-            return mathSpan("k ∈ ["+trimNum(sg.lo)+", "+trimNum(sg.hi)+"]");
-          }).join(" ∪ ")+")";
+          paren=" (כרגע "+chunkedMathSpan(segs.map(function(sg){
+            return "k ∈ ["+trimNum(sg.lo)+", "+trimNum(sg.hi)+"]";
+          })," ∪ ")+")";
       }else if(symbolic){
-        paren=" (כרגע "+segs.map(function(sg){
-          if(sg.lo===-Infinity)return mathSpan("τ ≤ "+fmt(sg.hi));
-          if(sg.hi===Infinity)return mathSpan("τ ≥ "+fmt(sg.lo));
-          return mathSpan("["+fmt(sg.lo)+", "+fmt(sg.hi)+"]");
-        }).join(" ∪ ")+")";
+        paren=" (כרגע "+chunkedMathSpan(segs.map(function(sg){
+          if(sg.lo===-Infinity)return "τ ≤ "+fmt(sg.hi);
+          if(sg.hi===Infinity)return "τ ≥ "+fmt(sg.lo);
+          return "["+fmt(sg.lo)+", "+fmt(sg.hi)+"]";
+        })," ∪ ")+")";
       }
-      var lhs=ziActive?"תגובת מצב־האפס היא "
-        :mathSpan(S.y+" = ")+" ";
+      // the whole equation is a single LTR isolate: y(t) = ∫... dτ,
+      // with the left-hand side in the first unbreakable chunk
+      var chunks=integralChunks(segs,
+        impContrib?fmt(impContrib,3):"");
+      var equation;
+      if(ziActive){
+        equation="תגובת מצב־האפס היא "+chunkedMathSpan(chunks," + ");
+      }else{
+        chunks[0]=S.y+" = "+chunks[0];
+        equation=chunkedMathSpan(chunks," + ");
+      }
       main="המכפלה "+mathSpan(S.prod)+" שונה מאפס רק כש־"+
-        segHtml+paren+". לכן "+lhs+
-        integralHtml(segs,impContrib?" + "+fmt(impContrib,3):"")+".";
+        segHtml+paren+". לכן "+equation+".";
       if(yImpAt)
         main+=" בזמן הזה יש גם הלם ביציאה עצמה.";
     }else if(impContrib!==0){
@@ -2675,7 +2702,7 @@
       state.hImpulses.forEach(function(imp){
         positions.push("τ = "+timeExpr(imp.t0));
       });
-      var posHtml=positions.map(mathSpan).join(", ");
+      var posHtml=chunkedMathSpan(positions,", ");
       if(impContrib!==0)
         why.push("ההלם ב־"+posHtml+" מוסיף את התרומה שלו ליציאה.");
       else
