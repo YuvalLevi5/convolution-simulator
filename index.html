@@ -253,6 +253,20 @@
     background:var(--prod-tint);border-color:var(--prod);color:var(--prod);font-weight:700;
   }
   .tabs + .yval{margin-inline-start:0}
+  /* live overlap domain + case explanation, by the product/output graph */
+  .overlap-note{
+    margin:10px 0 4px;padding:12px 15px;background:var(--prod-tint);
+    border-radius:12px;direction:rtl;text-align:right;
+  }
+  .overlap-head{
+    display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-bottom:3px;
+  }
+  .overlap-title{font-weight:800;color:var(--prod)}
+  .overlap-case{color:var(--muted);font-size:.95rem}
+  .overlap-case .mono{color:var(--ink);font-weight:700}
+  .overlap-main{margin:0;font-size:1.02rem}
+  .overlap-why{margin:4px 0 0;color:var(--muted);font-size:.95rem}
+  .overlap-note .mono{font-weight:600;white-space:nowrap}
   canvas.plot{display:block;width:100%;height:190px;touch-action:pan-y;cursor:ew-resize}
   canvas.plot.out{height:205px}
 
@@ -618,14 +632,15 @@
   <figure class="graph">
     <figcaption>
       <span class="name"><span class="dot p"></span><span class="role-p">יציאה</span></span>
-      <span class="cap" id="out-cap">המכפלה <bdi class="mono" dir="ltr">x(τ)·h(t−τ)</bdi> — השטח הצבוע הוא <bdi class="mono" dir="ltr">y(t)</bdi></span>
+      <span class="cap" id="out-cap"><bdi class="mono" dir="ltr">y(t)</bdi> נבנית נקודה־נקודה כש־<bdi class="mono" dir="ltr">t</bdi> מתקדם</span>
       <span class="tabs" role="group" aria-label="תצוגת היציאה">
-        <button type="button" class="out-tab" id="tab-product" data-mode="product" aria-pressed="true" aria-label="המכפלה x(τ) כפול h(t−τ)"><span class="mono" dir="ltr" id="tab-product-label">x(τ)·h(t−τ)</span></button>
-        <button type="button" class="out-tab" id="tab-y" data-mode="y" aria-pressed="false" aria-label="היציאה y(t) שווה לאינטגרל של x(τ) כפול h(t−τ) לפי τ"><span class="mono" dir="ltr" id="tab-y-label">y(t) = ∫ x(τ)·h(t−τ) dτ</span></button>
+        <button type="button" class="out-tab" id="tab-product" data-mode="product" aria-pressed="false" aria-label="המכפלה x(τ) כפול h(t−τ)"><span class="mono" dir="ltr" id="tab-product-label">x(τ)·h(t−τ)</span></button>
+        <button type="button" class="out-tab" id="tab-y" data-mode="y" aria-pressed="true" aria-label="היציאה y(t) שווה לאינטגרל של x(τ) כפול h(t−τ) לפי τ"><span class="mono" dir="ltr" id="tab-y-label">y(t) = ∫ x(τ)·h(t−τ) dτ</span></button>
       </span>
       <span class="yval mono" dir="ltr" id="yval-chip">y(t) = 0</span>
     </figcaption>
-    <canvas class="plot out" id="cv-out" aria-label="גרף המכפלה והשטח שמתחתיה"></canvas>
+    <div class="overlap-note" id="overlap-note"></div>
+    <canvas class="plot out" id="cv-out" aria-label="גרף היציאה y לפי t"></canvas>
   </figure>
 </div>
 
@@ -1107,7 +1122,7 @@
 
   /* ================= state ================= */
   var state={
-    t:-1, playing:false, outMode:"product",
+    t:-1, playing:false, outMode:"y", // default: the integral y(t), not just the product
     domain:"cont",      // what the domain toggle shows: cont | disc
     graphDomain:"cont", // what the graphs actually use (last valid)
     hMode:"expr",       // what the toggle shows
@@ -1119,6 +1134,7 @@
     ic:{y0:0,y1:0}, odeOrder:null,
     ziSampler:null, ziAnalytic:null, ziActive:false, ziTerms:null,
     paramNames:[], params:{},
+    supportX:null, supportH:null, // where each signal is nonzero
     yCurve:[], rangeX:null, rangeH:null, rangeP:null, rangeY:null
   };
   // xVal/hVal are the regular parts only; impulses live in
@@ -1668,6 +1684,7 @@
     state.rangeH=makeRange(hLo,hHi);
     state.rangeP=makeRange(pLo,pHi);
     state.rangeY=makeRange(yLo,yHi);
+    computeSupports();
   }
 
   // Validate sampled values and compute y(t) on a grid by direct summation.
@@ -1757,6 +1774,7 @@
     var pVals=[xLo*hLo,xLo*hHi,xHi*hLo,xHi*hHi];
     state.rangeP=makeRange(Math.min.apply(null,pVals),Math.max.apply(null,pVals));
     state.rangeY=makeRange(yLo,yHi);
+    computeSupports();
   }
 
   function yAt(t){
@@ -1799,6 +1817,338 @@
       if(last&&sg.lo-last.hi<0.04)last.hi=sg.hi; else merged.push({lo:sg.lo,hi:sg.hi});
     });
     return merged.filter(function(sg){return sg.hi-sg.lo>0.015;});
+  }
+
+  /* ================= overlap domain and case explanation =================
+     Where is each signal nonzero (its support)? x lives on the tau
+     axis as is; h(t-tau) is nonzero exactly when t-tau lies in the
+     support of h, i.e. tau in t minus that support. The overlap is
+     the intersection, and each of its bounds comes from whichever
+     condition is tighter at the current t. The case is the stretch
+     of t (or n) where the same bounds stay in charge.
+     Supports are found by scanning widely, with the breakpoints
+     written in the expression (the roots of u(...), rect(...), ...)
+     as exact endpoint candidates, so u(t)-u(t-2) gives [0,2] and a
+     decaying tail like e^(-t)u(t) gives [0,inf), not a fake cutoff
+     where the tail merely gets tiny. */
+  function linearForm(node){
+    if(!node)return null;
+    if(node.kind==="var")return {a:1,b:0};
+    if(!astHasVar(node)){
+      var v=evalAst(node,0,state.params);
+      return isFinite(v)?{a:0,b:v}:null;
+    }
+    if(node.kind==="neg"){
+      var f=linearForm(node.a);
+      return f?{a:-f.a,b:-f.b}:null;
+    }
+    if(node.kind==="bin"){
+      var l=linearForm(node.l),r=linearForm(node.r);
+      if(!l||!r)return null;
+      if(node.op==="+")return {a:l.a+r.a,b:l.b+r.b};
+      if(node.op==="-")return {a:l.a-r.a,b:l.b-r.b};
+      if(node.op==="*"){
+        if(Math.abs(l.a)<1e-12)return {a:l.b*r.a,b:l.b*r.b};
+        if(Math.abs(r.a)<1e-12)return {a:r.b*l.a,b:r.b*l.b};
+        return null;
+      }
+      if(node.op==="/"&&Math.abs(r.a)<1e-12&&Math.abs(r.b)>1e-12)
+        return {a:l.a/r.b,b:l.b/r.b};
+    }
+    return null;
+  }
+  function breakpointRoots(ast){
+    var roots=[];
+    function addRoot(arg,target){
+      var f=linearForm(arg);
+      if(f&&Math.abs(f.a)>1e-12){
+        var root=(target-f.b)/f.a;
+        if(isFinite(root))roots.push(root);
+      }
+    }
+    (function walk(node){
+      if(!node)return;
+      if(node.kind==="call"){
+        if(node.name==="u"||node.name==="step"||node.name==="ramp"||
+           node.name==="sqrt"||node.name==="ln"||node.name==="abs")
+          addRoot(node.a,0);
+        else if(node.name==="rect"){addRoot(node.a,0.5);addRoot(node.a,-0.5);}
+        else if(node.name==="tri"){addRoot(node.a,1);addRoot(node.a,-1);}
+      }
+      if(node.kind==="delta")addRoot(node.a,0);
+      if(node.kind==="bin"&&node.op==="/")addRoot(node.r,0);
+      walk(node.a);walk(node.l);walk(node.r);
+    })(ast);
+    roots.sort(function(a,b){return a-b;});
+    return roots.filter(function(r,i){
+      return i===0||Math.abs(r-roots[i-1])>1e-9;
+    });
+  }
+  function mergeSupport(segs,disc){
+    segs.sort(function(a,b){return a.lo-b.lo;});
+    var out=[];
+    segs.forEach(function(sg){
+      var last=out[out.length-1];
+      if(last&&sg.lo<=last.hi+(disc?1:1e-9))last.hi=Math.max(last.hi,sg.hi);
+      else out.push({lo:sg.lo,hi:sg.hi});
+    });
+    return out;
+  }
+  function supportContinuous(fn,candidates){
+    var loScan=Math.min(-40,TAU_MIN-5),hiScan=Math.max(40,TAU_MAX+5);
+    candidates.forEach(function(c){
+      loScan=Math.min(loScan,c-2);hiScan=Math.max(hiScan,c+2);
+    });
+    var N=24000,step=(hiScan-loScan)/N,pts=[],i;
+    function push(s){
+      if(s<loScan||s>hiScan)return;
+      var v=fn(s);
+      pts.push({s:s,v:v,nz:(v===v&&v!==0)});
+    }
+    for(i=0;i<=N;i++)push(loScan+i*step);
+    // probes at and between breakpoints catch narrow windows
+    candidates.forEach(function(c){push(c);});
+    for(i=0;i+1<candidates.length;i++)
+      push((candidates[i]+candidates[i+1])/2);
+    pts.sort(function(a,b){return a.s-b.s;});
+    pts=pts.filter(function(pt,i){
+      return i===0||pt.s-pts[i-1].s>1e-12;
+    });
+    var runs=[],cur=null;
+    pts.forEach(function(pt,idx){
+      if(pt.nz){
+        if(!cur)cur={first:idx,last:idx,
+                     peak:isFinite(pt.v)?Math.abs(pt.v):Infinity};
+        else{
+          cur.last=idx;
+          if(isFinite(pt.v))cur.peak=Math.max(cur.peak,Math.abs(pt.v));
+        }
+      }else if(cur){runs.push(cur);cur=null;}
+    });
+    if(cur)runs.push(cur);
+    // an isolated zero (sin at pi, t*u(t) at 0) is not a real gap
+    var mergedRuns=[];
+    runs.forEach(function(run){
+      var prev=mergedRuns[mergedRuns.length-1];
+      if(prev){
+        var gapLo=pts[prev.last].s,gapHi=pts[run.first].s;
+        var candInside=candidates.some(function(c){
+          return c>gapLo+1e-9&&c<gapHi-1e-9;
+        });
+        if(gapHi-gapLo<0.025&&!candInside){
+          prev.last=run.last;
+          prev.peak=Math.max(prev.peak,run.peak);
+          return;
+        }
+      }
+      mergedRuns.push(run);
+    });
+    function nzAt(s){var v=fn(s);return v===v&&v!==0;}
+    function refine(zeroS,nzS,loSide){
+      var a=Math.min(zeroS,nzS),b=Math.max(zeroS,nzS),k,m;
+      for(k=0;k<60;k++){
+        m=(a+b)/2;
+        if(nzAt(m)===loSide)b=m;else a=m;
+      }
+      var cand=null;
+      candidates.forEach(function(c){
+        if(c>=a-1&&c<=b+1&&c>=Math.min(zeroS,nzS)-1e-9&&
+           c<=Math.max(zeroS,nzS)+1e-9)cand=c;
+      });
+      if(cand!==null)return cand;
+      return loSide?b:a;
+    }
+    function nearCandidate(x){
+      return candidates.some(function(c){return Math.abs(c-x)<0.1;});
+    }
+    function edgeMax(from,to){
+      var m=0;
+      pts.forEach(function(pt){
+        if(pt.s>=from&&pt.s<=to&&isFinite(pt.v))
+          m=Math.max(m,Math.abs(pt.v));
+      });
+      return m;
+    }
+    var segs=mergedRuns.map(function(run){
+      var lo=run.first===0?-Infinity
+        :refine(pts[run.first-1].s,pts[run.first].s,true);
+      var hi=run.last===pts.length-1?Infinity
+        :refine(pts[run.last+1].s,pts[run.last].s,false);
+      // a tail that faded out (underflow) is not a cutoff: it runs
+      // on to infinity, unless a written breakpoint says otherwise
+      if(isFinite(lo)&&isFinite(run.peak)&&run.peak>0&&
+         !nearCandidate(lo)&&(hi===Infinity||hi-lo>2)&&
+         edgeMax(lo,lo+1)<1e-8*run.peak)lo=-Infinity;
+      if(isFinite(hi)&&isFinite(run.peak)&&run.peak>0&&
+         !nearCandidate(hi)&&(lo===-Infinity||hi-lo>2)&&
+         edgeMax(hi-1,hi)<1e-8*run.peak)hi=Infinity;
+      return {lo:lo,hi:hi};
+    });
+    return mergeSupport(segs,false);
+  }
+  function supportDiscrete(fn,candidates){
+    var loScan=Math.floor(Math.min(-60,TAU_MIN-5));
+    var hiScan=Math.ceil(Math.max(60,TAU_MAX+5));
+    candidates.forEach(function(c){
+      loScan=Math.min(loScan,Math.floor(c)-2);
+      hiScan=Math.max(hiScan,Math.ceil(c)+2);
+    });
+    if(hiScan-loScan>400000){
+      loScan=Math.max(loScan,TAU_MIN-1000);
+      hiScan=Math.min(hiScan,TAU_MAX+1000);
+    }
+    var vals=[],segs=[],cur=null,k,v;
+    for(k=loScan;k<=hiScan;k++){
+      v=fn(k);vals.push(v);
+      if(v===v&&v!==0){
+        if(!cur)cur={lo:k,hi:k,peak:isFinite(v)?Math.abs(v):Infinity};
+        else{
+          cur.hi=k;
+          if(isFinite(v))cur.peak=Math.max(cur.peak,Math.abs(v));
+        }
+      }else if(cur){segs.push(cur);cur=null;}
+    }
+    if(cur)segs.push(cur);
+    function nearCandidate(x){
+      return candidates.some(function(c){return Math.abs(c-x)<1.6;});
+    }
+    function edgeMax(from,to){
+      var m=0;
+      for(var i=Math.max(from,loScan);i<=Math.min(to,hiScan);i++){
+        var vv=vals[i-loScan];
+        if(isFinite(vv))m=Math.max(m,Math.abs(vv));
+      }
+      return m;
+    }
+    segs.forEach(function(sg){
+      if(sg.lo<=loScan)sg.lo=-Infinity;
+      else if(isFinite(sg.peak)&&sg.peak>0&&!nearCandidate(sg.lo)&&
+              sg.hi-sg.lo>10&&edgeMax(sg.lo,sg.lo+4)<1e-10*sg.peak)
+        sg.lo=-Infinity;
+      if(sg.hi>=hiScan)sg.hi=Infinity;
+      else if(isFinite(sg.peak)&&sg.peak>0&&!nearCandidate(sg.hi)&&
+              sg.hi-sg.lo>10&&edgeMax(sg.hi-4,sg.hi)<1e-10*sg.peak)
+        sg.hi=Infinity;
+      delete sg.peak;
+    });
+    return mergeSupport(segs,true);
+  }
+  function computeSupports(){
+    if(isDisc()){
+      state.supportX=supportDiscrete(function(k){return xStemVal(k);},
+                                     breakpointRoots(state.xAst));
+      state.supportH=supportDiscrete(function(s){
+        return hVal(s)+impAt(state.hImpulses,s);
+      },breakpointRoots(state.hAst));
+    }else{
+      state.supportX=supportContinuous(xVal,
+        breakpointRoots(state.xRegAst||state.xAst));
+      state.supportH=supportContinuous(hVal,
+        state.graphMode==="ode"?[0]
+          :breakpointRoots(state.hRegAst||state.hAst));
+    }
+  }
+  // "t", "t-1", "t+2" (or with n): a bound that slides with time
+  function timeExpr(endpoint){
+    var tv=isDisc()?"n":"t";
+    if(Math.abs(endpoint)<1e-9)return tv;
+    return tv+(endpoint>0?"−"+trimNum(endpoint)
+                          :"+"+trimNum(-endpoint));
+  }
+  // intersection segments at time t, with symbolic bounds and the
+  // source of each bound: "x", "h", "both" (they meet), "none" (open)
+  function rawOverlap(t){
+    var disc=isDisc(),segs=[];
+    (state.supportX||[]).forEach(function(xs){
+      (state.supportH||[]).forEach(function(hs){
+        var hLo=hs.hi===Infinity?-Infinity:t-hs.hi;
+        var hHi=hs.lo===-Infinity?Infinity:t-hs.lo;
+        var lo=Math.max(xs.lo,hLo),hi=Math.min(xs.hi,hHi);
+        if(disc?lo>hi:hi<=lo+1e-9)return;
+        var loSrc=lo===-Infinity?"none"
+          :xs.lo>hLo+1e-9?"x":xs.lo<hLo-1e-9?"h":"both";
+        var hiSrc=hi===Infinity?"none"
+          :xs.hi<hHi-1e-9?"x":xs.hi>hHi+1e-9?"h":"both";
+        segs.push({lo:lo,hi:hi,loSrc:loSrc,hiSrc:hiSrc,
+          loExpr:lo===-Infinity?null
+            :(loSrc==="h"?timeExpr(hs.hi):trimNum(xs.lo)),
+          hiExpr:hi===Infinity?null
+            :(hiSrc==="h"?timeExpr(hs.lo):trimNum(xs.hi)),
+          xSeg:xs,hSeg:hs,hLo:hLo,hHi:hHi});
+      });
+    });
+    segs.sort(function(a,b){return a.lo-b.lo;});
+    return segs;
+  }
+  // the case now: continuous cases turn where an x bound meets an
+  // h bound, t = (x endpoint) + (h endpoint)
+  function caseInfoCont(t){
+    var crit=[];
+    function add(v){if(isFinite(v))crit.push(v);}
+    (state.supportX||[]).forEach(function(xs){
+      (state.supportH||[]).forEach(function(hs){
+        add(xs.lo+hs.lo);add(xs.lo+hs.hi);
+        add(xs.hi+hs.lo);add(xs.hi+hs.hi);
+      });
+      state.hImpulses.forEach(function(imp){
+        add(xs.lo+imp.t0);add(xs.hi+imp.t0);
+      });
+    });
+    state.xImpulses.forEach(function(imp){
+      (state.supportH||[]).forEach(function(hs){
+        add(imp.t0+hs.lo);add(imp.t0+hs.hi);
+      });
+      state.hImpulses.forEach(function(hj){add(imp.t0+hj.t0);});
+    });
+    crit.sort(function(a,b){return a-b;});
+    crit=crit.filter(function(c,i){
+      return i===0||Math.abs(c-crit[i-1])>1e-7;
+    });
+    var prev=null,next=null,i;
+    for(i=0;i<crit.length;i++){
+      if(Math.abs(t-crit[i])<1e-7)
+        return {math:"t = "+trimNum(crit[i]),hebrew:"· מעבר בין מקרים"};
+      if(crit[i]<t)prev=crit[i];
+      else if(next===null)next=crit[i];
+    }
+    if(prev!==null&&next!==null)
+      return {math:trimNum(prev)+" < t < "+trimNum(next),hebrew:""};
+    if(prev!==null)return {math:"t > "+trimNum(prev),hebrew:""};
+    if(next!==null)return {math:"t < "+trimNum(next),hebrew:""};
+    return {math:"",hebrew:"בכל זמן"};
+  }
+  // discrete case: the n stretch where the same segment formulas
+  // (and the same empty pairs) stay valid
+  function caseInfoDisc(t,segs){
+    var loBound=-Infinity,hiBound=Infinity;
+    function atLeast(v){if(isFinite(v))loBound=Math.max(loBound,v);}
+    function atMost(v){if(isFinite(v))hiBound=Math.min(hiBound,v);}
+    (state.supportX||[]).forEach(function(xs){
+      (state.supportH||[]).forEach(function(hs){
+        var seg=null;
+        segs.forEach(function(sg){
+          if(sg.xSeg===xs&&sg.hSeg===hs)seg=sg;
+        });
+        if(seg){
+          if(seg.loSrc==="h")atLeast(Math.ceil(xs.lo+hs.hi-1e-9));
+          else if(isFinite(seg.lo))atMost(Math.floor(xs.lo+hs.hi+1e-9));
+          if(seg.hiSrc==="h")atMost(Math.floor(xs.hi+hs.lo+1e-9));
+          else if(isFinite(seg.hi))atLeast(Math.ceil(xs.hi+hs.lo-1e-9));
+          atLeast(Math.ceil(xs.lo+hs.lo-1e-9));
+          atMost(Math.floor(xs.hi+hs.hi+1e-9));
+        }else if(xs.hi<t-hs.hi){
+          atLeast(Math.floor(xs.hi+hs.hi+1e-9)+1);
+        }else if(t-hs.lo<xs.lo){
+          atMost(Math.ceil(xs.lo+hs.lo-1e-9)-1);
+        }
+      });
+    });
+    if(isFinite(loBound)&&isFinite(hiBound))
+      return {math:loBound===hiBound?"n = "+trimNum(loBound)
+        :trimNum(loBound)+" ≤ n ≤ "+trimNum(hiBound),hebrew:""};
+    if(isFinite(loBound))return {math:"n ≥ "+trimNum(loBound),hebrew:""};
+    if(isFinite(hiBound))return {math:"n ≤ "+trimNum(hiBound),hebrew:""};
+    return {math:"",hebrew:"בכל זמן"};
   }
 
   /* ================= plotting ================= */
@@ -2130,10 +2480,220 @@
       cvOut.setAttribute("aria-label","גרף היציאה y לפי "+S.time);
     }
   }
+  /* ---- overlap explanation text, next to the output graph ---- */
+  function condText(loExpr,hiExpr,varName){
+    if(!loExpr&&!hiExpr)return "כל "+varName;
+    if(!loExpr)return varName+" ≤ "+hiExpr;
+    if(!hiExpr)return varName+" ≥ "+loExpr;
+    if(loExpr===hiExpr)return varName+" = "+loExpr;
+    return loExpr+" ≤ "+varName+" ≤ "+hiExpr;
+  }
+  // the condition one signal imposes on tau (or k), as HTML
+  function supportCondHtml(segs,which){
+    var varName=isDisc()?"k":"τ";
+    return segs.map(function(sg){
+      if(which==="x")
+        return mathSpan(condText(
+          sg.lo===-Infinity?null:trimNum(sg.lo),
+          sg.hi===Infinity?null:trimNum(sg.hi),varName));
+      return mathSpan(condText(
+        sg.hi===Infinity?null:timeExpr(sg.hi),
+        sg.lo===-Infinity?null:timeExpr(sg.lo),varName));
+    }).join(" או ");
+  }
+  function isAllSupport(segs){
+    return segs.length===1&&segs[0].lo===-Infinity&&segs[0].hi===Infinity;
+  }
+  function segRangeText(sg){
+    var varName=isDisc()?"k":"τ";
+    if(sg.lo===-Infinity&&sg.hi===Infinity)return "כל "+varName;
+    if(sg.lo===-Infinity)return varName+" ≤ "+sg.hiExpr;
+    if(sg.hi===Infinity)return varName+" ≥ "+sg.loExpr;
+    if(isDisc()&&sg.lo===sg.hi)return varName+" = "+trimNum(sg.lo);
+    return varName+" ∈ ["+sg.loExpr+", "+sg.hiExpr+"]";
+  }
+  function integralHtml(segs,extra){
+    var disc=isDisc();
+    var parts=segs.map(function(sg){
+      var lo=sg.lo===-Infinity?"−∞":sg.loExpr;
+      var hi=sg.hi===Infinity?"∞":sg.hiExpr;
+      return '<span class="int"><span>'+(disc?"Σ":"∫")+'</span>'+
+        '<span class="lims"><span>'+hi+'</span><span>'+
+        (disc?"k="+lo:lo)+'</span></span></span> '+
+        (disc?"x[k]·h[n−k]":"x(τ)·h(t−τ) dτ");
+    });
+    if(extra)parts[parts.length-1]+=extra;
+    return parts.map(mathSpan).join(" + ");
+  }
+  function boundClause(src,isLo){
+    var edge=isLo?"הגבול התחתון":"הגבול העליון";
+    if(src==="both")return edge+" הוא נקודת המפגש של שני התנאים";
+    return edge+" בא מ"+(src==="x"?"הכניסה":"המערכת");
+  }
+  function updateOverlapNote(t){
+    var box=el("overlap-note");
+    if(!state.supportX||!state.supportH){box.innerHTML="";return;}
+    var disc=isDisc(),S=sym(),varName=disc?"k":"τ";
+    var segs=rawOverlap(t);
+    var ziActive=!disc&&state.graphMode==="ode"&&state.ziActive;
+    var zi=ziVal(t);
+    var impContrib=disc?0:impulseContrib(t);
+    var hasImp=!disc&&(state.xImpulses.length>0||state.hImpulses.length>0);
+    var yImpAt=!disc&&state.yImpulses.some(function(imp){
+      return Math.abs(imp.t0-t)<1e-9;
+    });
+    var caseInfo=disc?caseInfoDisc(t,segs):caseInfoCont(t);
+    var head='<div class="overlap-head"><span class="overlap-title">'+
+      "תחום החפיפה</span>"+
+      '<span class="overlap-case">מקרה '+
+      (caseInfo.math?mathSpan(escapeHtml(caseInfo.math)):"")+
+      (caseInfo.hebrew?" "+caseInfo.hebrew:"")+"</span></div>";
+
+    var main;
+    if(segs.length){
+      var segHtml=segs.map(function(sg){
+        return mathSpan(segRangeText(sg));
+      }).join(" ∪ ");
+      var symbolic=segs.some(function(sg){
+        return (sg.loExpr&&sg.loExpr.indexOf(S.time)>=0)||
+               (sg.hiExpr&&sg.hiExpr.indexOf(S.time)>=0);
+      });
+      var paren="";
+      if(disc){
+        var values=[];
+        segs.forEach(function(sg){
+          for(var k=sg.lo;k<=sg.hi&&values.length<=8;k++)values.push(k);
+        });
+        if(symbolic&&values.length<=8&&
+           !(segs.length===1&&segs[0].lo===segs[0].hi))
+          paren=" (כרגע "+mathSpan("k = "+values.map(trimNum).join(", "))+
+                ")";
+        else if(symbolic)
+          paren=" (כרגע "+segs.map(function(sg){
+            return mathSpan("k ∈ ["+trimNum(sg.lo)+", "+trimNum(sg.hi)+"]");
+          }).join(" ∪ ")+")";
+      }else if(symbolic){
+        paren=" (כרגע "+segs.map(function(sg){
+          if(sg.lo===-Infinity)return mathSpan("τ ≤ "+fmt(sg.hi));
+          if(sg.hi===Infinity)return mathSpan("τ ≥ "+fmt(sg.lo));
+          return mathSpan("["+fmt(sg.lo)+", "+fmt(sg.hi)+"]");
+        }).join(" ∪ ")+")";
+      }
+      var lhs=ziActive?"תגובת מצב־האפס היא "
+        :mathSpan(S.y+" = ")+" ";
+      main="המכפלה "+mathSpan(S.prod)+" שונה מאפס רק כש־"+
+        segHtml+paren+". לכן "+lhs+
+        integralHtml(segs,impContrib?" + "+fmt(impContrib,3):"")+".";
+      if(yImpAt)
+        main+=" בזמן הזה יש גם הלם ביציאה עצמה.";
+    }else if(impContrib!==0){
+      main="אין חפיפה של החלקים הרגילים, אבל ההלם תורם "+
+        mathSpan(fmt(impContrib,3))+
+        " ליציאה, ולכן תגובת מצב־האפס אינה אפס.";
+    }else if(yImpAt){
+      main="אין חפיפה של החלקים הרגילים, אבל בזמן הזה יש הלם "+
+        "ביציאה עצמה.";
+    }else{
+      main="אין חפיפה כרגע. המכפלה מתאפסת בכל "+mathSpan(varName)+
+        ", ולכן תגובת מצב־האפס היא 0"+
+        ((!ziActive||Math.abs(zi)<=0.0005)
+          ?", וגם "+mathSpan(S.y+" = 0")+" כרגע":"")+".";
+    }
+
+    var why=[];
+    if(!state.supportX.length)
+      why.push((hasImp&&state.xImpulses.length
+        ?"החלק הרגיל של הכניסה מתאפס"
+        :"הכניסה מתאפסת")+" בכל "+mathSpan(varName)+".");
+    else if(isAllSupport(state.supportX))
+      why.push("מהכניסה אין הגבלה: היא שונה מאפס בכל "+
+               mathSpan(varName)+".");
+    else
+      why.push("מהכניסה: "+supportCondHtml(state.supportX,"x")+".");
+    if(!state.supportH.length)
+      why.push((hasImp&&state.hImpulses.length
+        ?"החלק הרגיל של המערכת מתאפס"
+        :"המערכת מתאפסת")+" בכל "+mathSpan(varName)+".");
+    else if(isAllSupport(state.supportH))
+      why.push("מהמערכת אין הגבלה: היא שונה מאפס בכל "+
+               mathSpan(varName)+".");
+    else{
+      var hWhy="מהמערכת: "+supportCondHtml(state.supportH,"h");
+      if(state.supportH.length===1){
+        var hs=state.supportH[0];
+        hWhy+=" (כי "+mathSpan(condText(
+          hs.lo===-Infinity?null:trimNum(hs.lo),
+          hs.hi===Infinity?null:trimNum(hs.hi),
+          disc?"n−k":"t−τ"))+")";
+      }
+      why.push(hWhy+".");
+    }
+    if(segs.length===1){
+      var sg=segs[0];
+      if(sg.loSrc!=="none"&&sg.hiSrc!=="none"){
+        if(sg.loSrc===sg.hiSrc&&(sg.loSrc==="x"||sg.loSrc==="h"))
+          why.push("שני הגבולות באים מ"+
+                   (sg.loSrc==="x"?"הכניסה":"המערכת")+".");
+        else
+          why.push(boundClause(sg.loSrc,true)+", ו"+
+                   boundClause(sg.hiSrc,false)+".");
+      }else if(sg.loSrc!=="none")
+        why.push(boundClause(sg.loSrc,true)+", ואין גבול עליון.");
+      else if(sg.hiSrc!=="none")
+        why.push(boundClause(sg.hiSrc,false)+", ואין גבול תחתון.");
+    }else if(!segs.length&&state.supportX.length===1&&
+             state.supportH.length===1){
+      var xs=state.supportX[0],hsg=state.supportH[0];
+      var hLo=t-hsg.hi,hHi=t-hsg.lo;
+      var num=function(v){return disc?trimNum(v):fmt(v);};
+      if(xs.hi<hLo-1e-9)
+        why.push("הכניסה נגמרת ב־"+mathSpan(varName+" = "+trimNum(xs.hi))+
+          ", והמערכת מתחילה רק ב־"+
+          mathSpan(varName+" = "+timeExpr(hsg.hi))+
+          " (כרגע "+mathSpan(num(hLo))+"), שגדול מזה. אין "+
+          mathSpan(varName)+" שמקיים את שני התנאים.");
+      else if(hHi<xs.lo-1e-9)
+        why.push("המערכת נגמרת ב־"+
+          mathSpan(varName+" = "+timeExpr(hsg.lo))+
+          " (כרגע "+mathSpan(num(hHi))+"), והכניסה מתחילה רק ב־"+
+          mathSpan(varName+" = "+trimNum(xs.lo))+
+          ", שגדול מזה. אין "+mathSpan(varName)+
+          " שמקיים את שני התנאים.");
+      else if(!disc)
+        why.push("התחומים נוגעים רק בנקודה "+
+          mathSpan(varName+" = "+trimNum(xs.hi))+
+          ", בלי קטע משותף, ולכן האינטגרל אפס.");
+    }else if(!segs.length&&state.supportX.length&&state.supportH.length){
+      why.push("אין "+mathSpan(varName)+
+               " שמקיים בו־זמנית את שני התנאים.");
+    }
+    if(hasImp){
+      var positions=[];
+      state.xImpulses.forEach(function(imp){
+        positions.push("τ = "+trimNum(imp.t0));
+      });
+      state.hImpulses.forEach(function(imp){
+        positions.push("τ = "+timeExpr(imp.t0));
+      });
+      var posHtml=positions.map(mathSpan).join(", ");
+      if(impContrib!==0)
+        why.push("ההלם ב־"+posHtml+" מוסיף את התרומה שלו ליציאה.");
+      else
+        why.push("ההלם ב־"+posHtml+
+                 " לא תורם כרגע, כי האות השני מתאפס בנקודה שלו.");
+    }
+    if(ziActive&&Math.abs(zi)>0.0005)
+      why.push("ליציאה הסופית מתווספת גם תגובת הכניסה־אפס.");
+
+    box.innerHTML=head+
+      '<p class="overlap-main">'+main+"</p>"+
+      '<p class="overlap-why">'+why.join(" ")+"</p>";
+  }
   function render(){
     if(!state.xAst||!state.hAst)return;
     var t=state.t,yv=yAt(t),segs=overlapSegments(t),zi=ziVal(t);
     updateOutCaption();
+    updateOverlapNote(t);
     draw(colors(),segs);
     var S=sym(),disc=isDisc();
     var timeStr=disc?String(t).replace("-","−"):fmt(t);
