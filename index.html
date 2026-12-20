@@ -1,0 +1,3162 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>סימולטור קונבולוציה</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#f7f8fa; --surface:#ffffff; --ink:#1b2738; --muted:#66758a;
+    --line:#dde3ec; --grid:#e7ecf3; --axis:#9db0c9;
+    --x:#0e7c9c; --h:#d96c16; --h-tint:rgba(217,108,22,.12);
+    --prod:#6a4fd0; --band:rgba(106,79,208,.09);
+    --prod-tint:rgba(106,79,208,.10);
+    --error:#b42318; --error-bg:rgba(180,35,24,.07);
+    --shadow:0 -4px 18px rgba(27,39,56,.08);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#101722; --surface:#151f2e; --ink:#e8eef7; --muted:#9db0c9;
+      --line:#2a3a52; --grid:#22314a; --axis:#54708f;
+      --x:#38b6d9; --h:#f59a4e; --h-tint:rgba(245,154,78,.16);
+      --prod:#a58bff; --band:rgba(165,139,255,.12);
+      --prod-tint:rgba(165,139,255,.14);
+      --error:#ff9d94; --error-bg:rgba(255,120,110,.10);
+      --shadow:0 -4px 18px rgba(0,0,0,.35);
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Heebo",system-ui,sans-serif; line-height:1.55;
+    padding-bottom:calc(104px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  }
+  .wrap{max-width:920px;margin:0 auto;padding:30px 22px 16px}
+  .mono{font-family:"IBM Plex Mono",monospace;direction:ltr;unicode-bidi:isolate}
+  button{font-family:inherit;cursor:pointer;color:inherit}
+  button:focus-visible,input:focus-visible,summary:focus-visible{
+    outline:3px solid var(--prod-tint);outline-offset:2px;
+  }
+
+  [hidden]{display:none!important}
+  /* block diagram strip: signal flows left -> right, like the graphs and
+     the formula; the Hebrew words inside each box stay RTL */
+  .flow{
+    direction:ltr;
+    display:grid;grid-template-columns:1fr auto 1fr auto 1fr;align-items:center;gap:10px;
+    max-width:720px;margin:0 auto;
+  }
+  .flow .box{text-align:center}
+  .flow .role{font-size:1.12rem;font-weight:800;line-height:1.25}
+  .flow .box.in .role{color:var(--x)}
+  .flow .box.sys .role{color:var(--h)}
+  .flow .box.out .role{color:var(--prod)}
+  .flow .sym{font-size:1rem;color:var(--muted)}
+  .flow .arrow{color:var(--axis);font-size:1.35rem;font-weight:700}
+  .formula{
+    direction:ltr;unicode-bidi:isolate;text-align:center;color:var(--muted);
+    margin:14px 0 28px;font-size:1rem;
+  }
+  .formula .mono{color:var(--ink);font-weight:600}
+  .int{display:inline-flex;align-items:center;gap:2px;vertical-align:middle}
+  .int .lims{display:inline-flex;flex-direction:column;font-size:.62em;line-height:1.15;text-align:center}
+
+  /* signal fields */
+  .controls{border-top:1px solid var(--line);padding-top:24px}
+  .field{margin-bottom:20px}
+  .field label,.field-label{
+    display:flex;align-items:center;gap:8px;font-weight:800;font-size:1.08rem;margin-bottom:7px;
+    direction:rtl;unicode-bidi:isolate;
+  }
+  /* system definition mode: impulse response expression, or an ODE */
+  .mode-toggle{
+    display:inline-flex;gap:3px;border:1px solid var(--line);border-radius:999px;
+    padding:3px;margin:2px 0 12px;background:var(--surface);direction:rtl;
+  }
+  .mode-toggle button{
+    border:none;background:transparent;border-radius:999px;padding:7px 16px;
+    font-size:.96rem;color:var(--muted);min-height:38px;white-space:nowrap;
+  }
+  .mode-toggle button[aria-pressed="true"]{
+    background:var(--h-tint);color:var(--h);font-weight:800;
+  }
+  .derived{
+    margin-top:11px;font-size:1.03rem;direction:rtl;text-align:right;
+    display:flex;flex-wrap:wrap;align-items:baseline;column-gap:10px;
+  }
+  .derived .derived-label{font-weight:800;color:var(--h);flex:none}
+  .derived .mono{font-weight:600;flex:1 1 auto;min-width:0;text-align:left}
+  .delta-note{color:var(--muted);font-size:.93rem;margin-top:4px;flex-basis:100%}
+  .derived.zi .derived-label{color:var(--prod)}
+  /* final output formula, below the system definition in every mode */
+  .derived.y-final{margin:-4px 0 20px}
+  .derived.y-final .derived-label{color:var(--prod)}
+  .derived.y-final .mono{font-weight:700}
+  /* initial conditions, ODE mode only; zero means starting from rest */
+  .ic{margin-top:16px}
+  .ic-title{font-weight:800;font-size:1rem;margin-bottom:8px}
+  .ic-title .ic-opt{color:var(--muted);font-weight:400;font-size:.92rem}
+  .ic-row{display:flex;flex-wrap:wrap;gap:10px 26px}
+  .ic-item{display:flex;align-items:center;gap:9px;direction:ltr}
+  .ic-item label{font-weight:600;font-size:1.02rem;direction:ltr;unicode-bidi:isolate}
+  .ic-item input[type=number]{
+    width:6.2em;direction:ltr;text-align:center;
+    font-family:"IBM Plex Mono",monospace;font-size:1.02rem;
+    padding:9px 8px;border-radius:10px;border:1px solid var(--line);
+    background:var(--surface);color:var(--ink);
+    transition:border-color .25s,box-shadow .25s;
+  }
+  .ic-item input[type=number]:focus{outline:none;border-color:var(--axis);box-shadow:0 0 0 3px var(--prod-tint)}
+  .ic-item input[type=number]:disabled{opacity:.4}
+  .ic-item:has(input:disabled) label{opacity:.45}
+  .ic-note{color:var(--muted);font-size:.93rem;margin:7px 0 0}
+  /* continuous / discrete domain switch */
+  .domain-row{display:flex;align-items:center;gap:12px;margin-bottom:20px;flex-wrap:wrap}
+  .domain-row .domain-label{font-weight:800;font-size:1.08rem}
+  .domain-row .mode-toggle{margin:0}
+  /* editable time / n range */
+  .range-block{border-top:1px solid var(--line);padding:16px 0 2px;margin-top:4px}
+  .range-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px}
+  .range-row .range-title{font-weight:800;font-size:.98rem}
+  .range-item{display:flex;align-items:center;gap:8px}
+  .range-item label{color:var(--muted)}
+  .range-item input[type=number]{
+    width:6em;direction:ltr;text-align:center;
+    font-family:"IBM Plex Mono",monospace;font-size:1rem;
+    padding:8px 6px;border-radius:8px;border:1px solid var(--line);
+    background:var(--surface);color:var(--ink);
+    transition:border-color .25s,box-shadow .25s;
+  }
+  .range-item input[type=number]:focus{outline:none;border-color:var(--axis);box-shadow:0 0 0 3px var(--prod-tint)}
+  .range-item input[type=number][aria-invalid="true"]{border-color:var(--error)}
+  .dot{width:11px;height:11px;border-radius:50%;flex:none}
+  .dot.x{background:var(--x)} .dot.h{background:var(--h)} .dot.p{background:var(--prod)}
+  .field label .role-x{color:var(--x)} .field label .role-h{color:var(--h)}
+  /* an equation reads left-to-right as math: x(t) = [expression] */
+  .expr-row{display:flex;align-items:center;gap:10px;direction:ltr}
+  .expr-row .eq{flex:none;width:4.4em;font-size:1.05rem;font-weight:600;text-align:left}
+  .field input[type=text]{
+    flex:1;min-width:0;direction:ltr;text-align:left;
+    font-family:"IBM Plex Mono",monospace;font-size:1.08rem;
+    padding:13px 14px;border-radius:10px;border:1px solid var(--line);
+    background:var(--surface);color:var(--ink);
+    transition:border-color .25s,box-shadow .25s;
+  }
+  .field input[type=text]:focus{outline:none;border-color:var(--axis);box-shadow:0 0 0 3px var(--prod-tint)}
+  .field input[type=text][aria-invalid="true"]{border-color:var(--error)}
+  .field input[type=text].flash{border-color:var(--prod);box-shadow:0 0 0 3px var(--prod-tint)}
+  .error{
+    display:none;margin:8px 0 0;margin-left:calc(4.4em + 10px);
+    direction:rtl;text-align:right;unicode-bidi:isolate;
+    color:var(--error);background:var(--error-bg);
+    border-radius:8px;padding:8px 12px;font-size:.93rem;
+  }
+  .error.no-eq{margin-left:0}
+  .error.show{display:block}
+  .error-action{
+    display:inline-block;margin-inline-start:10px;vertical-align:middle;
+    border:1px solid currentColor;background:transparent;color:inherit;
+    border-radius:999px;padding:4px 13px;font:inherit;font-size:.9rem;
+    font-weight:700;min-height:32px;
+  }
+  .error-action:hover{text-decoration:underline}
+  /* transient note when text is moved to the mode it belongs to */
+  .notice{
+    display:none;margin:0 0 12px;direction:rtl;text-align:right;
+    unicode-bidi:isolate;color:var(--ink);background:var(--prod-tint);
+    border-radius:8px;padding:9px 12px;font-size:.95rem;
+  }
+  .notice.show{display:block}
+
+  /* parameters, only when the expressions contain any */
+  .params{display:none;border-top:1px solid var(--line);padding:16px 0 6px;margin-top:4px}
+  .params.show{display:block}
+  .params h2{font-size:.98rem;margin:0 0 6px}
+  .param-row{display:grid;grid-template-columns:7.5em 1fr 5.4em;align-items:center;gap:14px;padding:3px 0}
+  .param-row label{font-weight:700}
+  .param-row input[type=range]{width:100%;accent-color:var(--ink);min-height:36px;direction:ltr;min-width:0}
+  .param-row input[type=number]{
+    width:100%;direction:ltr;text-align:center;font-family:"IBM Plex Mono",monospace;
+    font-size:1rem;padding:7px 6px;border-radius:8px;border:1px solid var(--line);
+    background:var(--surface);color:var(--ink);
+  }
+
+  /* collapsible guide */
+  .guide{border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:0 0 20px}
+  .guide summary{
+    display:flex;align-items:center;gap:12px;padding:14px 2px;cursor:pointer;
+    font-weight:800;list-style:none;
+  }
+  .guide summary::-webkit-details-marker{display:none}
+  .guide summary .guide-example{color:var(--muted);font-weight:400;font-size:.95rem;margin-inline-start:auto}
+  .guide summary .chev{color:var(--muted);transition:transform .2s;flex:none}
+  .guide[open ] summary .chev{transform:rotate(180deg)}
+  .guide-body{padding:2px 2px 16px;direction:rtl}
+  .guide-note{color:var(--muted);margin:0 0 8px;font-size:.95rem}
+  .guide-sub{font-weight:800;margin:20px 0 4px}
+  .guide-row{
+    display:grid;grid-template-columns:11em 1fr auto;align-items:center;gap:8px 16px;
+    padding:11px 0;border-top:1px solid var(--grid);
+  }
+  .guide-name{font-weight:700}
+  .guide-name span{display:block;color:var(--muted);font-weight:400;font-size:.87rem}
+  .guide-row code{
+    direction:ltr;unicode-bidi:isolate;text-align:left;
+    font-family:"IBM Plex Mono",monospace;font-size:1rem;
+  }
+  .guide-actions{display:flex;gap:6px}
+  .guide-actions button{
+    border:1px solid var(--line);background:var(--surface);border-radius:999px;
+    padding:5px 13px;font-size:.87rem;min-height:34px;
+  }
+  .guide-actions button:hover{border-color:var(--axis)}
+
+  /* one status line */
+  .status{
+    display:flex;flex-wrap:wrap;justify-content:center;gap:4px 22px;direction:rtl;
+    padding:20px 0 2px;color:var(--muted);font-size:1rem;text-align:center;
+  }
+  .status>span{white-space:nowrap;unicode-bidi:isolate}
+  .status .mono{color:var(--ink);font-weight:700}
+
+  /* graphs, stacked: input, system, output */
+  figure.graph{margin:0;padding:24px 0 10px;border-top:1px solid var(--line)}
+  figure.graph figcaption{
+    display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-bottom:4px;
+    direction:rtl;
+  }
+  figure.graph .name{
+    font-weight:800;font-size:1.1rem;display:flex;align-items:center;gap:8px;
+    unicode-bidi:isolate;
+  }
+  figure.graph .name .role-x{color:var(--x)}
+  figure.graph .name .role-h{color:var(--h)}
+  figure.graph .name .role-p{color:var(--prod)}
+  figure.graph .cap{color:var(--muted);font-size:.9rem;direction:rtl;unicode-bidi:isolate}
+  figure.graph .yval{
+    margin-inline-start:auto;font-weight:800;color:var(--prod);
+    background:var(--prod-tint);border-radius:999px;padding:2px 13px;
+  }
+  .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-inline-start:auto}
+  .tabs button{
+    border:1px solid var(--line);background:transparent;border-radius:999px;
+    padding:5px 13px;font-size:.9rem;min-height:34px;color:var(--muted);
+    white-space:nowrap;
+  }
+  .tabs button[aria-pressed="true"]{
+    background:var(--prod-tint);border-color:var(--prod);color:var(--prod);font-weight:700;
+  }
+  .tabs + .yval{margin-inline-start:0}
+  canvas.plot{display:block;width:100%;height:190px;touch-action:pan-y;cursor:ew-resize}
+  canvas.plot.out{height:205px}
+
+  /* sticky bottom bar: play + time slider */
+  .bar{
+    position:fixed;inset-inline:0;bottom:0;z-index:20;
+    background:var(--surface);color:var(--ink);border-top:1px solid var(--line);
+    padding:12px 18px calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    box-shadow:var(--shadow);
+  }
+  .bar-inner{max-width:920px;margin:0 auto;display:flex;align-items:center;gap:16px}
+  .play{
+    flex:none;width:50px;height:50px;border-radius:50%;border:none;
+    background:var(--prod);color:#fff;display:grid;place-items:center;
+  }
+  @media (prefers-color-scheme: dark){.play{color:#141c2b}}
+  .play svg{width:21px;height:21px;fill:currentColor}
+  .slider-box{flex:1;min-width:0}
+  .slider-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:.9rem;color:var(--muted);margin-bottom:1px}
+  .slider-top .now{font-weight:800;font-size:1.02rem;color:var(--ink);white-space:nowrap}
+  .slider-box input[type=range]{
+    width:100%;margin:0;height:36px;accent-color:var(--prod);cursor:pointer;background:transparent;direction:ltr;
+  }
+
+  @media (max-width:640px){
+    .wrap{padding:22px 16px 12px}
+    .flow .role{font-size:1rem}
+    .flow .sym{font-size:.92rem}
+    .flow .arrow{font-size:1.1rem}
+    .formula{font-size:.92rem;margin-bottom:22px}
+    .expr-row .eq{width:3.9em}
+    .error{margin-left:0}
+    .mode-toggle{display:flex}
+    .mode-toggle button{flex:1;padding:7px 8px}
+    .guide-row{grid-template-columns:1fr auto}
+    .guide-row code{grid-column:1/-1;order:3}
+    .guide summary .guide-example{display:none}
+    .param-row{grid-template-columns:6em 1fr 4.8em;gap:10px}
+    .ic-row{gap:10px 16px}
+    .ic-item input[type=number]{width:5.2em}
+    .range-row{gap:8px 14px}
+    .range-item input[type=number]{width:5em}
+    .tabs button{padding:5px 11px;font-size:.84rem}
+    canvas.plot{height:172px}
+    canvas.plot.out{height:186px}
+    .bar-inner{gap:12px}
+    .play{width:47px;height:47px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .guide summary .chev,.field input[type=text]{transition:none}
+  }
+</style>
+</head>
+<body>
+<div class="wrap" dir="rtl">
+
+  <div class="flow" dir="ltr" aria-label="כניסה נכנסת למערכת ויוצאת יציאה">
+    <div class="box in">
+      <div class="role" dir="rtl">כניסה</div>
+      <div class="sym mono" dir="ltr" id="flow-x">x(t)</div>
+    </div>
+    <div class="arrow" aria-hidden="true">→</div>
+    <div class="box sys">
+      <div class="role" dir="rtl">מערכת</div>
+      <div class="sym mono" dir="ltr" id="flow-h">h(t)</div>
+    </div>
+    <div class="arrow" aria-hidden="true">→</div>
+    <div class="box out">
+      <div class="role" dir="rtl">יציאה</div>
+      <div class="sym mono" dir="ltr" id="flow-y">y(t)</div>
+    </div>
+  </div>
+  <p class="formula" dir="ltr"><span class="mono" id="formula-main">y(t) = <span class="int"><span>∫</span><span class="lims"><span>∞</span><span>−∞</span></span></span> x(τ)·h(t−τ) dτ</span></p>
+
+  <section class="controls" aria-label="הגדרת הכניסה והמערכת">
+    <details class="guide" id="guide">
+      <summary>
+        <span>מדריך קצר — איך כותבים אות?</span>
+        <span class="guide-example mono" dir="ltr" id="guide-example">e^(-2t)*u(t)</span>
+        <span class="chev" aria-hidden="true">⌄</span>
+      </summary>
+      <div class="guide-body" id="guide-cont">
+        <p class="guide-note">המשתנה הוא <bdi class="mono" dir="ltr">t</bdi>. האותיות <bdi class="mono" dir="ltr">x</bdi>, <bdi class="mono" dir="ltr">y</bdi>, <bdi class="mono" dir="ltr">h</bdi> הן שמות האותות, לא פרמטרים. אפשר לכתוב <bdi class="mono" dir="ltr">2t</bdi> במקום <bdi class="mono" dir="ltr">2*t</bdi>, וגם <bdi class="mono" dir="ltr">e^-2t</bdi> בלי סוגריים.</p>
+
+        <div class="guide-row">
+          <div class="guide-name">מדרגה<span>אפס לפני אפס, אחד אחרי אפס</span></div>
+          <code dir="ltr">u(t)</code>
+          <div class="guide-actions">
+            <button type="button" class="guide-fill" data-target="x" data-expr="u(t)">לכניסה</button>
+            <button type="button" class="guide-fill" data-target="h" data-expr="u(t)">למערכת</button>
+          </div>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-name">הלם<span>חץ באפס. אפשר גם <bdi class="mono" dir="ltr">δ(t)</bdi>, שיהוי <bdi class="mono" dir="ltr">delta(t-2)</bdi>, ועוצמה <bdi class="mono" dir="ltr">3*delta(t)</bdi></span></div>
+          <code dir="ltr">delta(t)</code>
+          <div class="guide-actions">
+            <button type="button" class="guide-fill" data-target="x" data-expr="delta(t)">לכניסה</button>
+            <button type="button" class="guide-fill" data-target="h" data-expr="delta(t)">למערכת</button>
+          </div>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-name">מלבן<span>אחד בין אפס לשתיים</span></div>
+          <code dir="ltr">u(t)-u(t-2)</code>
+          <div class="guide-actions">
+            <button type="button" class="guide-fill" data-target="x" data-expr="u(t)-u(t-2)">לכניסה</button>
+            <button type="button" class="guide-fill" data-target="h" data-expr="u(t)-u(t-2)">למערכת</button>
+          </div>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-name">אקספוננט דועך<span>אפשר גם <bdi class="mono" dir="ltr">exp(-2t)*u(t)</bdi></span></div>
+          <code dir="ltr">e^(-2t)*u(t)</code>
+          <div class="guide-actions">
+            <button type="button" class="guide-fill" data-target="x" data-expr="e^(-2t)*u(t)">לכניסה</button>
+            <button type="button" class="guide-fill" data-target="h" data-expr="e^(-2t)*u(t)">למערכת</button>
+          </div>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-name">משולש<span>שיא באחד, בין אפס לשתיים</span></div>
+          <code dir="ltr">tri(t-1)</code>
+          <div class="guide-actions">
+            <button type="button" class="guide-fill" data-target="x" data-expr="tri(t-1)">לכניסה</button>
+            <button type="button" class="guide-fill" data-target="h" data-expr="tri(t-1)">למערכת</button>
+          </div>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-name">עם פרמטר<span>ל־<bdi class="mono" dir="ltr">a</bdi> יופיע סליידר</span></div>
+          <code dir="ltr">e^(-a*t)*u(t)</code>
+          <div class="guide-actions">
+            <button type="button" class="guide-fill" data-target="x" data-expr="e^(-a*t)*u(t)">לכניסה</button>
+            <button type="button" class="guide-fill" data-target="h" data-expr="e^(-a*t)*u(t)">למערכת</button>
+          </div>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-name">חזקה<span>חזקה עם <bdi class="mono" dir="ltr">^</bdi>, וסינוס כותבים <bdi class="mono" dir="ltr">sin(t)</bdi></span></div>
+          <code dir="ltr">t^2*u(t)</code>
+          <div class="guide-actions">
+            <button type="button" class="guide-fill" data-target="x" data-expr="t^2*u(t)">לכניסה</button>
+            <button type="button" class="guide-fill" data-target="h" data-expr="t^2*u(t)">למערכת</button>
+          </div>
+        </div>
+
+        <div class="guide-sub">מערכת כמשוואה דיפרנציאלית</div>
+        <p class="guide-note">בוחרים במערכת ״משוואה דיפרנציאלית״ וכותבים את המשוואה כמו במחברת. גרש הוא נגזרת, ואפשר גם פרמטר כמו <bdi class="mono" dir="ltr">a</bdi>. התגובה להלם תחושב לבד.</p>
+        <p class="guide-note">אפשר גם להזין תנאי התחלה <bdi class="mono" dir="ltr">y(0)</bdi> ו־<bdi class="mono" dir="ltr">y'(0)</bdi> מתחת למשוואה. אז היציאה כוללת גם את תגובת הכניסה־אפס, בנוסף לתגובת מצב־האפס מהקונבולוציה. כשמשאירים אפס, המערכת מתחילה ממנוחה.</p>
+
+        <div class="guide-row">
+          <div class="guide-name">סדר ראשון<span>התגובה להלם <bdi class="mono" dir="ltr">2e^(-3t)u(t)</bdi></span></div>
+          <code dir="ltr">y' + 3y = 2x</code>
+          <div class="guide-actions">
+            <button type="button" class="guide-fill" data-target="ode" data-expr="y' + 3y = 2x">למערכת</button>
+          </div>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-name">עם נגזרת של הכניסה<span>יש גם הלם <bdi class="mono" dir="ltr">δ(t)</bdi></span></div>
+          <code dir="ltr">y' + 2y = x + x'</code>
+          <div class="guide-actions">
+            <button type="button" class="guide-fill" data-target="ode" data-expr="y' + 2y = x + x'">למערכת</button>
+          </div>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-name">סדר שני<span>נגזרת שנייה עם שני גרשים</span></div>
+          <code dir="ltr">y'' + 4y' + 3y = 2x'' + 4x' + 8x</code>
+          <div class="guide-actions">
+            <button type="button" class="guide-fill" data-target="ode" data-expr="y'' + 4y' + 3y = 2x'' + 4x' + 8x">למערכת</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="guide-body" id="guide-disc" hidden>
+        <p class="guide-note">המשתנה הוא <bdi class="mono" dir="ltr">n</bdi>, מספר שלם. האותיות <bdi class="mono" dir="ltr">x</bdi>, <bdi class="mono" dir="ltr">y</bdi>, <bdi class="mono" dir="ltr">h</bdi> הן שמות האותות, לא פרמטרים. אפשר לכתוב <bdi class="mono" dir="ltr">2n</bdi> במקום <bdi class="mono" dir="ltr">2*n</bdi>, וסוגריים מרובעים או עגולים — שניהם עובדים.</p>
+
+        <div class="guide-row">
+          <div class="guide-name">מדרגה<span>אפס לפני אפס, אחד מאפס והלאה</span></div>
+          <code dir="ltr">u[n]</code>
+          <div class="guide-actions">
+            <button type="button" class="guide-fill" data-target="x" data-expr="u[n]">לכניסה</button>
+            <button type="button" class="guide-fill" data-target="h" data-expr="u[n]">למערכת</button>
+          </div>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-name">הלם<span>אחד באפס ואפס אחרת. אפשר גם שיהוי <bdi class="mono" dir="ltr">delta[n-2]</bdi> ועוצמה <bdi class="mono" dir="ltr">3*delta[n]</bdi></span></div>
+          <code dir="ltr">delta[n]</code>
+          <div class="guide-actions">
+            <button type="button" class="guide-fill" data-target="x" data-expr="delta[n]">לכניסה</button>
+            <button type="button" class="guide-fill" data-target="h" data-expr="delta[n]">למערכת</button>
+          </div>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-name">מלבן<span>אחד בארבעה ערכי <bdi class="mono" dir="ltr">n</bdi> הראשונים</span></div>
+          <code dir="ltr">u[n]-u[n-4]</code>
+          <div class="guide-actions">
+            <button type="button" class="guide-fill" data-target="x" data-expr="u[n]-u[n-4]">לכניסה</button>
+            <button type="button" class="guide-fill" data-target="h" data-expr="u[n]-u[n-4]">למערכת</button>
+          </div>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-name">דעיכה<span>כל צעד חצי מהקודם</span></div>
+          <code dir="ltr">(0.5)^n*u[n]</code>
+          <div class="guide-actions">
+            <button type="button" class="guide-fill" data-target="x" data-expr="(0.5)^n*u[n]">לכניסה</button>
+            <button type="button" class="guide-fill" data-target="h" data-expr="(0.5)^n*u[n]">למערכת</button>
+          </div>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-name">דעיכה מתנדנדת<span>הסימן מתחלף בכל צעד</span></div>
+          <code dir="ltr">(-0.5)^n*u[n]</code>
+          <div class="guide-actions">
+            <button type="button" class="guide-fill" data-target="x" data-expr="(-0.5)^n*u[n]">לכניסה</button>
+            <button type="button" class="guide-fill" data-target="h" data-expr="(-0.5)^n*u[n]">למערכת</button>
+          </div>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-name">עם פרמטר<span>ל־<bdi class="mono" dir="ltr">a</bdi> יופיע סליידר</span></div>
+          <code dir="ltr">a^n*u[n]</code>
+          <div class="guide-actions">
+            <button type="button" class="guide-fill" data-target="x" data-expr="a^n*u[n]">לכניסה</button>
+            <button type="button" class="guide-fill" data-target="h" data-expr="a^n*u[n]">למערכת</button>
+          </div>
+        </div>
+
+        <div class="guide-row">
+          <div class="guide-name">רמפה<span>גדלה בצעד אחד בכל פעם, מאפס והלאה</span></div>
+          <code dir="ltr">n*u[n]</code>
+          <div class="guide-actions">
+            <button type="button" class="guide-fill" data-target="x" data-expr="n*u[n]">לכניסה</button>
+            <button type="button" class="guide-fill" data-target="h" data-expr="n*u[n]">למערכת</button>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <div class="domain-row">
+      <span class="domain-label">סוג מערכת</span>
+      <div class="mode-toggle" role="group" aria-label="מערכת רציפה או בדידה">
+        <button type="button" class="domain-btn" data-domain="cont" aria-pressed="true">רציפה <span class="mono" dir="ltr">t</span></button>
+        <button type="button" class="domain-btn" data-domain="disc" aria-pressed="false">בדידה <span class="mono" dir="ltr">n</span></button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="expr-x"><span class="dot x"></span><span class="role-x">כניסה</span></label>
+      <div class="expr-row">
+        <span class="eq mono" dir="ltr" id="eq-x">x(t) =</span>
+        <input type="text" id="expr-x" value="u(t)-u(t-2)" placeholder="u(t)-u(t-2)"
+               spellcheck="false" autocomplete="off" autocapitalize="none"
+               aria-label="ביטוי הכניסה x של t" />
+      </div>
+      <div class="error" id="err-x" role="alert"></div>
+    </div>
+
+    <div class="field">
+      <div class="field-label"><span class="dot h"></span><span class="role-h">מערכת</span></div>
+      <div class="mode-toggle" id="sys-toggle" role="group" aria-label="איך מגדירים את המערכת">
+        <button type="button" class="mode-btn" data-mode="expr" aria-pressed="true">תגובה להלם <span class="mono" dir="ltr">h(t)</span></button>
+        <button type="button" class="mode-btn" data-mode="ode" aria-pressed="false">משוואה דיפרנציאלית</button>
+      </div>
+      <div class="notice" id="mode-notice" role="status"></div>
+      <div id="panel-h">
+        <div class="expr-row">
+          <span class="eq mono" dir="ltr" id="eq-h">h(t) =</span>
+          <input type="text" id="expr-h" value="e^(-t)*u(t)" placeholder="e^(-t)*u(t)"
+                 spellcheck="false" autocomplete="off" autocapitalize="none"
+                 aria-label="ביטוי המערכת h של t" />
+        </div>
+        <div class="error" id="err-h" role="alert"></div>
+      </div>
+      <div id="panel-ode" hidden>
+        <div class="expr-row">
+          <input type="text" id="expr-ode" value="y' + 3y = 2x" placeholder="y' + 3y = 2x"
+                 spellcheck="false" autocomplete="off" autocapitalize="none"
+                 aria-label="המשוואה הדיפרנציאלית של המערכת" />
+        </div>
+        <div class="error no-eq" id="err-ode" role="alert"></div>
+        <div class="ic" id="ic-block">
+          <div class="ic-title">תנאי התחלה <span class="ic-opt">(אופציונלי)</span></div>
+          <div class="ic-row">
+            <span class="ic-item">
+              <label class="mono" dir="ltr" for="ic-y0">y(0) =</label>
+              <input type="number" id="ic-y0" value="0" step="any" inputmode="decimal"
+                     aria-label="תנאי התחלה, ערך היציאה בזמן אפס" />
+            </span>
+            <span class="ic-item">
+              <label class="mono" dir="ltr" for="ic-y1">y'(0) =</label>
+              <input type="number" id="ic-y1" value="0" step="any" inputmode="decimal"
+                     aria-label="תנאי התחלה, נגזרת היציאה בזמן אפס" />
+            </span>
+          </div>
+          <p class="ic-note" id="ic-note">אפס פירושו שהמערכת מתחילה ממנוחה, כמו עד עכשיו. ערך אחר מוסיף ליציאה את תגובת הכניסה־אפס.</p>
+        </div>
+        <div class="derived" id="derived" hidden>
+          <span class="derived-label">התגובה להלם:</span>
+          <bdi class="mono" dir="ltr" id="derived-formula"></bdi><span id="derived-text"></span>
+          <div class="delta-note" id="delta-note"></div>
+        </div>
+        <div class="derived zi" id="zi-derived" hidden>
+          <span class="derived-label">תגובת כניסה־אפס:</span>
+          <bdi class="mono" dir="ltr" id="zi-formula"></bdi><span id="zi-text"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="derived y-final" id="y-derived" hidden>
+      <span class="derived-label">היציאה הסופית:</span>
+      <bdi class="mono" dir="ltr" id="y-formula"></bdi>
+      <div class="delta-note" id="y-note"></div>
+    </div>
+
+    <div class="params" id="params">
+      <h2>פרמטרים</h2>
+      <div id="param-rows"></div>
+    </div>
+
+    <div class="range-block">
+      <div class="range-row">
+        <span class="range-title" id="range-title">טווח זמן</span>
+        <span class="range-item">
+          <label for="range-min"><span class="mono" dir="ltr" id="range-var1">t</span> מ־</label>
+          <input type="number" id="range-min" value="-2" step="any" inputmode="decimal"
+                 aria-label="תחילת טווח הזמן" />
+        </span>
+        <span class="range-item">
+          <label for="range-max">עד</label>
+          <input type="number" id="range-max" value="6" step="any" inputmode="decimal"
+                 aria-label="סוף טווח הזמן" />
+        </span>
+      </div>
+      <div class="error no-eq" id="range-error" role="alert"></div>
+    </div>
+
+  </section>
+
+  <p class="status" id="status" aria-live="polite"></p>
+
+  <figure class="graph">
+    <figcaption>
+      <span class="name"><span class="dot x"></span><span class="role-x">כניסה</span> <span class="mono" dir="ltr" id="name-x">x(τ)</span></span>
+      <span class="cap" id="cap-x">האות על ציר <bdi class="mono" dir="ltr">τ</bdi></span>
+    </figcaption>
+    <canvas class="plot" id="cv-x" aria-label="גרף הכניסה לפי טאו"></canvas>
+  </figure>
+
+  <figure class="graph">
+    <figcaption>
+      <span class="name"><span class="dot h"></span><span class="role-h">מערכת</span> <span class="mono" dir="ltr" id="name-h">h(t−τ)</span></span>
+      <span class="cap" id="cap-h">הפוכה, ומחליקה כש־<bdi class="mono" dir="ltr">t</bdi> גדל</span>
+    </figcaption>
+    <canvas class="plot" id="cv-h" aria-label="גרף המערכת ההפוכה והמחליקה לפי טאו"></canvas>
+  </figure>
+
+  <figure class="graph">
+    <figcaption>
+      <span class="name"><span class="dot p"></span><span class="role-p">יציאה</span></span>
+      <span class="cap" id="out-cap">המכפלה <bdi class="mono" dir="ltr">x(τ)·h(t−τ)</bdi> — השטח הצבוע הוא <bdi class="mono" dir="ltr">y(t)</bdi></span>
+      <span class="tabs" role="group" aria-label="תצוגת היציאה">
+        <button type="button" class="out-tab" id="tab-product" data-mode="product" aria-pressed="true" aria-label="המכפלה x(τ) כפול h(t−τ)"><span class="mono" dir="ltr" id="tab-product-label">x(τ)·h(t−τ)</span></button>
+        <button type="button" class="out-tab" id="tab-y" data-mode="y" aria-pressed="false" aria-label="היציאה y(t) שווה לאינטגרל של x(τ) כפול h(t−τ) לפי τ"><span class="mono" dir="ltr" id="tab-y-label">y(t) = ∫ x(τ)·h(t−τ) dτ</span></button>
+      </span>
+      <span class="yval mono" dir="ltr" id="yval-chip">y(t) = 0</span>
+    </figcaption>
+    <canvas class="plot out" id="cv-out" aria-label="גרף המכפלה והשטח שמתחתיה"></canvas>
+  </figure>
+  <footer style="text-align:center;margin-top:20px;padding-top:12px;border-top:1px solid var(--line, rgba(128,128,128,0.18));color:var(--muted, #7a766d);font-size:13px;">נוצר על ידי יובל לוי</footer>
+</div>
+
+<div class="bar">
+  <div class="bar-inner">
+    <button type="button" class="play" id="play" aria-label="נגן את תנועת הזמן">
+      <svg viewBox="0 0 24 24" id="play-icon" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>
+    </button>
+    <div class="slider-box">
+      <div class="slider-top">
+        <span id="bar-label">הזמן <bdi class="mono" dir="ltr">t</bdi></span>
+        <span class="now mono" dir="ltr" id="bar-now">t = −1.00 · y(t) = 0.000</span>
+      </div>
+      <input type="range" id="t-slider" min="-2" max="6" step="0.01" value="-1" aria-label="הזמן t" />
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  // current time window (t, continuous) or n window (discrete) for the
+  // slider, and the wider tau/k window all three graphs share as their
+  // horizontal axis, so the origin sits on one vertical line in every
+  // graph; both follow the range fields
+  var T_MIN=-2, T_MAX=6, TAU_MIN=-3.5, TAU_MAX=6.5;
+  var DT=0.01;                 // grid step for the numerical convolution
+
+  /* ================= expression parser (no eval) =================
+     Natural math notation:
+       e is Euler's constant; e^(-2t), e^-2t and exp(-2t) all work.
+       Implicit multiplication: 2t, at, 2u(t), e^-2tu(t).
+       x, y, h are signal names, never parameters.
+       Other single letters (a, b, T, tau, alpha...) are parameters. */
+  var FUNCS={u:1,exp:1,sin:1,cos:1,abs:1,rect:1,tri:1,sqrt:1,ln:1,step:1,ramp:1,delta:1};
+  var PARAM_WORDS={alpha:1,beta:1,gamma:1,theta:1,lambda:1,mu:1,omega:1,tau:1,phi:1,delta:1};
+  var PARAM_DISPLAY={alpha:"α",beta:"β",gamma:"γ",theta:"θ",lambda:"λ",mu:"μ",
+                     omega:"ω",tau:"τ",phi:"φ",delta:"δ"};
+  var RESERVED={x:"שם הכניסה",y:"שם היציאה",h:"שם המערכת"};
+
+  function paramDisplay(name){
+    var m=/^(alpha|beta|gamma|theta|lambda|mu|omega|tau|phi|delta)(_?\d+)?$/.exec(name);
+    if(m) return PARAM_DISPLAY[m[1]]+(m[2]?m[2].replace("_",""):"");
+    return name;
+  }
+  function isParamName(name){
+    if(PARAM_WORDS[name]) return true;
+    if(/^(alpha|beta|gamma|theta|lambda|mu|omega|tau|phi|delta)_?\d+$/.test(name)) return true;
+    if(/^[A-Za-z](?:_[A-Za-z0-9]+|[0-9]+)?$/.test(name)) return true;
+    return false;
+  }
+
+  function preprocess(src){
+    var s=src
+      .replace(/[−–—]/g,"-").replace(/[×·]/g,"*").replace(/÷/g,"/")
+      .replace(/\*\*/g,"^")
+      .replace(/[\[{]/g,"(").replace(/[\]}]/g,")")
+      .replace(/π/g,"pi").replace(/τ/g,"tau").replace(/α/g,"alpha")
+      .replace(/β/g,"beta").replace(/γ/g,"gamma").replace(/θ/g,"theta")
+      .replace(/λ/g,"lambda").replace(/μ/g,"mu").replace(/ω/g,"omega")
+      .replace(/φ/g,"phi").replace(/δ/g,"delta");
+    // superscript runs, e.g. e⁻²ᵗ -> e^(-2t)
+    var sup={"⁻":"-","⁺":"+","⁰":"0","¹":"1","²":"2","³":"3","⁴":"4","⁵":"5",
+             "⁶":"6","⁷":"7","⁸":"8","⁹":"9","ᵗ":"t","ᵃ":"a","ᵇ":"b","ˣ":"x"};
+    function conv(run){
+      return "^("+run.split("").map(function(c){return sup[c]||c;}).join("")+")";
+    }
+    s=s.replace(/\^([⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹ᵗᵃᵇˣ]+)/g,function(_,run){return conv(run);});
+    s=s.replace(/([⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹ᵗᵃᵇˣ]+)/g,function(run){return conv(run);});
+    s=s.replace(/(\d),(\d)/g,"$1.$2");
+    return s;
+  }
+
+  // notation helper: u(t) in continuous mode, u[n] in discrete mode
+  function fnNotation(V,name,arg){
+    return V==="n"?name+"["+arg+"]":name+"("+arg+")";
+  }
+  function tokenize(src,V){
+    V=V||"t";
+    var s=preprocess(src), toks=[], i=0;
+    var knownWords=Object.keys(PARAM_WORDS).concat(["pi"])
+      .sort(function(a,b){return b.length-a.length;});
+    var funcWords=Object.keys(FUNCS).sort(function(a,b){return b.length-a.length;});
+    while(i<s.length){
+      var c=s[i];
+      if(c===" "||c==="\t"){i++;continue;}
+      if(/[֐-׿]/.test(c))
+        throw new Error("כותבים באותיות אנגליות: הלם הוא "+fnNotation(V,"delta",V)+
+          " או "+fnNotation(V,"δ",V)+", מדרגה היא "+fnNotation(V,"u",V)+
+          ", והמשתנה הוא "+V);
+      if(/[0-9.]/.test(c)){
+        var m=/^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(s.slice(i));
+        if(!m) throw new Error("מספר לא תקין ליד \""+s.slice(i,i+6)+"\".");
+        toks.push({k:"num",v:parseFloat(m[0])}); i+=m[0].length; continue;
+      }
+      if(/[A-Za-z_]/.test(c)){
+        var word=/^[A-Za-z_][A-Za-z0-9_]*/.exec(s.slice(i))[0];
+        // subscripted name followed by more letters: a1t -> a1, t
+        var sub=/^[A-Za-z](?:_[0-9]+|[0-9]+)/.exec(word);
+        if(sub && sub[0].length<word.length){
+          toks.push({k:"id",v:sub[0]}); i+=sub[0].length; continue;
+        }
+        if(FUNCS[word]||PARAM_WORDS[word]||word==="pi"||word.length===1||
+           isParamName(word)){
+          toks.push({k:"id",v:word}); i+=word.length; continue;
+        }
+        // known word glued to the variable: taut -> tau, t ; pit -> pi, t
+        var glued=null;
+        for(var j=0;j<knownWords.length;j++){
+          if(word===knownWords[j]+V){glued=knownWords[j];break;}
+        }
+        if(glued){toks.push({k:"id",v:glued}); i+=glued.length; continue;}
+        if(/^delt/.test(word)||/impuls|dirac/.test(word))
+          throw new Error("הלם כותבים "+fnNotation(V,"delta",V)+" או "+
+            fnNotation(V,"δ",V)+", למשל "+fnNotation(V,"delta",V+"-2")+
+            " לשיהוי או 3*"+fnNotation(V,"delta",V)+" לעוצמה");
+        // function name glued to something: expt, sint
+        for(var f=0;f<funcWords.length;f++){
+          if(word.indexOf(funcWords[f])===0 && word.length>funcWords[f].length){
+            throw new Error("כתוב "+funcWords[f]+"(...) עם סוגריים, למשל "+
+              (funcWords[f]==="exp"?"exp(-2"+V+")":fnNotation(V,funcWords[f],V)));
+          }
+        }
+        // short glued products: at, bt, ta, et, abt (or with n)
+        if(word.length===2 ||
+           (word.length===3 && (word.indexOf(V)>=0||word.indexOf("e")>=0))){
+          for(var q=0;q<word.length;q++) toks.push({k:"id",v:word[q]});
+          i+=word.length; continue;
+        }
+        throw new Error("לא מכיר את \""+word+"\". אם התכוונת למכפלה של פרמטרים, "+
+          "כתוב אותם עם * ביניהם, למשל a*b*c");
+      }
+      if("+-*/^(),|".indexOf(c)>=0){toks.push({k:c});i++;continue;}
+      if(c==="'"||c==="′"||c==="’")
+        throw new Error("גרש של נגזרת שייך למשוואה דיפרנציאלית במערכת. "+
+          "כאן כותבים ביטוי של "+V+", למשל "+
+          (V==="n"?fnNotation(V,"u",V)+"-"+fnNotation(V,"u",V+"-4")
+                 :fnNotation(V,"u",V)+" או e^(-"+V+")*"+fnNotation(V,"u",V))+
+          ". השדה נשאר פתוח לעריכה — אפשר לתקן או למחוק ולהמשיך.");
+      if(c==="=")
+        throw new Error("סימן = שייך למשוואה דיפרנציאלית במערכת. "+
+          "כאן כותבים רק את הביטוי עצמו, בלי צד שמאל. "+
+          "השדה נשאר פתוח לעריכה — אפשר לתקן או למחוק ולהמשיך.");
+      throw new Error("התו \""+c+"\" לא מוכר. אפשר להשתמש ב־+ − * / ^ ובסוגריים. "+
+        "אפשר לתקן את הטקסט בשדה ולהמשיך.");
+    }
+    toks.push({k:"end"});
+    return toks;
+  }
+
+  function parseExpression(src,V){
+    V=V||"t";
+    // forgiving: "h(t) = e^(-t)*u(t)" typed into the field is the
+    // expression itself, the label on the left already says h(t) =
+    if(src)src=src.replace(/^\s*[xhy]\s*(?:\(\s*t\s*\)|\[\s*n\s*\])?\s*=\s*/,"");
+    if(!src || !src.trim())
+      throw new Error("השדה ריק. אפשר לכתוב למשל: "+
+        fnNotation(V,"u",V)+"-"+fnNotation(V,"u",V+"-2"));
+    var toks=tokenize(src,V), pos=0, params=[], seen={}, absDepth=0;
+    function peek(){return toks[pos];}
+    function next(){return toks[pos++];}
+    function expect(k,what){
+      if(peek().k!==k) throw new Error("חסר "+what+".");
+      pos++;
+    }
+    function addParam(name){
+      if(!seen[name]){seen[name]=1;params.push(name);}
+      return {kind:"param",name:name};
+    }
+    function parseExpr(){
+      var node=parseTerm();
+      while(peek().k==="+"||peek().k==="-"){
+        var op=next().k;
+        node={kind:"bin",op:op,l:node,r:parseTerm()};
+      }
+      return node;
+    }
+    function startsPrimary(tk){
+      return tk.k==="num"||tk.k==="id"||tk.k==="("||(tk.k==="|"&&absDepth===0);
+    }
+    function parseTerm(){
+      var node=parseFactor();
+      for(;;){
+        var tk=peek();
+        if(tk.k==="*"||tk.k==="/"){
+          next();
+          node={kind:"bin",op:tk.k,l:node,r:parseFactor()};
+        }else if(startsPrimary(tk)){
+          node={kind:"bin",op:"*",l:node,r:parseFactor()}; // implicit: 2t, 2u(t)
+        }else break;
+      }
+      return node;
+    }
+    function parseFactor(){
+      if(peek().k==="-"){next();return {kind:"neg",a:parseFactor()};}
+      if(peek().k==="+"){next();return parseFactor();}
+      var base=parsePrimary();
+      if(peek().k==="^"){next();return {kind:"bin",op:"^",l:base,r:parseExponent()};}
+      return base;
+    }
+    // Exponent in superscript style: e^-2t means e^(-2t), e^-at means e^(-a*t).
+    // It stops before an explicit * / + - and before a function like u(t),
+    // so e^-2tu(t) is e^(-2t) times u(t).
+    function startsExponentAtom(tk){
+      if(tk.k==="num"||tk.k==="("||tk.k==="|") return true;
+      if(tk.k==="id"&&!FUNCS[tk.v]) return true;
+      return false;
+    }
+    function parseExponentAtom(){
+      var node=parsePrimary();
+      if(peek().k==="^"){next();node={kind:"bin",op:"^",l:node,r:parseExponent()};}
+      return node;
+    }
+    function parseExponent(){
+      var neg=false;
+      if(peek().k==="-"){next();neg=true;}
+      else if(peek().k==="+"){next();}
+      if(!startsExponentAtom(peek()))
+        throw new Error("אחרי ^ חסר המעריך, למשל e^(-2"+V+")");
+      var node=parseExponentAtom();
+      while(startsExponentAtom(peek()))
+        node={kind:"bin",op:"*",l:node,r:parseExponentAtom()};
+      return neg?{kind:"neg",a:node}:node;
+    }
+    function parsePrimary(){
+      var tk=next();
+      if(tk.k==="num") return {kind:"num",v:tk.v};
+      if(tk.k==="("){
+        var inside=parseExpr();
+        expect(")","סוגר סוגר )");
+        return inside;
+      }
+      if(tk.k==="|"){
+        absDepth++;
+        var absArg=parseExpr();
+        absDepth--;
+        expect("|","סוגר | של ערך מוחלט");
+        return {kind:"call",name:"abs",a:absArg};
+      }
+      if(tk.k==="id"){
+        var name=tk.v;
+        if(RESERVED[name]){
+          throw new Error("האות "+name+" היא "+RESERVED[name]+", לא פרמטר. "+
+            "המשתנה בביטוי הוא "+V+". אם התכוונת לאקספוננט, כתוב e^(-2"+V+
+            ") או exp(-2"+V+") במקום זה.");
+        }
+        if(V==="n"&&name==="t"){
+          throw new Error("במצב בדיד המשתנה הוא n, לא t. למשל "+
+            fnNotation(V,"u","n")+" או (0.5)^n"+fnNotation(V,"u","n"));
+        }
+        if(name==="delta"){
+          if(peek().k==="^")
+            throw new Error("הלם לא מעלים בחזקה. כותבים "+fnNotation(V,"delta",V)+
+              ", ולעוצמה אחרת 3*"+fnNotation(V,"delta",V));
+          if(peek().k==="("){
+            next();
+            var darg=parseExpr();
+            expect(")","סוגר סוגר ) אחרי delta(");
+            return {kind:"delta",a:darg};
+          }
+          if(peek().k==="id"&&peek().v===V)
+            throw new Error("הלם כותבים עם סוגריים: "+fnNotation(V,"delta",V)+
+              " או "+fnNotation(V,"δ",V));
+          return addParam(name); // bare delta / δ is a parameter
+        }
+        if(FUNCS[name]){
+          var power=null;
+          if(peek().k==="^"){ // sin^2(t)
+            next();
+            var neg=false;
+            if(peek().k==="-"){next();neg=true;}
+            var ptk=next();
+            if(ptk.k==="num") power={kind:"num",v:neg?-ptk.v:ptk.v};
+            else if(ptk.k==="id"&&isParamName(ptk.v)&&!FUNCS[ptk.v]&&ptk.v!==V&&ptk.v!=="e")
+              power=neg?{kind:"neg",a:addParam(ptk.v)}:addParam(ptk.v);
+            else throw new Error("אחרי "+name+"^ כתוב מספר, למשל sin^2("+V+")");
+          }
+          if(peek().k!=="("){
+            throw new Error("כתוב "+name+"(...) עם סוגריים, למשל "+
+              (name==="exp"?"exp(-2"+V+")":fnNotation(V,name,V)));
+          }
+          next();
+          var arg=parseExpr();
+          expect(")","סוגר סוגר ) אחרי "+name+"(");
+          var call={kind:"call",name:name,a:arg};
+          return power?{kind:"bin",op:"^",l:call,r:power}:call;
+        }
+        if(peek().k==="("&&name.length>1&&!isParamName(name)){
+          throw new Error("הפונקציה "+name+" לא מוכרת. אפשר להשתמש ב־"+
+            fnNotation(V,"u",V)+", "+fnNotation(V,"delta",V)+", exp(-2"+V+
+            "), sin("+V+"), cos("+V+")"+(V==="t"?", tri(t-1)":""));
+        }
+        if(name===V) return {kind:"var"};
+        if(name==="e") return {kind:"num",v:Math.E};
+        if(name==="pi") return {kind:"num",v:Math.PI};
+        var subBase=/^([A-Za-z])(?:_[0-9]+|[0-9]+)$/.exec(name);
+        if(subBase&&(subBase[1]===V||subBase[1]==="e")){
+          throw new Error(name+" לא ברור. אם התכוונת לחזקה כתוב "+
+            subBase[1]+"^2, ואם למכפלה כתוב 2"+subBase[1]+" במקום.");
+        }
+        if(isParamName(name)) return addParam(name);
+        throw new Error("לא מכיר את \""+name+"\". המשתנה הוא "+V+
+          ", ופרמטר הוא אות אחת כמו a או T בלבד.");
+      }
+      if(tk.k==="end") throw new Error("הביטוי נגמר באמצע — חסר משהו בסוף.");
+      throw new Error("לא ציפיתי ל־\""+tk.k+"\" כאן. בדקו את הסוגריים והסימנים.");
+    }
+    var ast=parseExpr();
+    if(peek().k!=="end")
+      throw new Error("יש משהו מיותר בסוף הביטוי, ליד \""+(peek().v||peek().k)+"\".");
+    return {ast:ast,params:params};
+  }
+
+  function evalAst(node,t,params){
+    switch(node.kind){
+      case "num": return node.v;
+      case "var": return t;
+      case "delta": return 0; // impulses are handled analytically, not pointwise
+      case "param": return params[node.name];
+      case "neg": return -evalAst(node.a,t,params);
+      case "bin": {
+        var l=evalAst(node.l,t,params), r=evalAst(node.r,t,params);
+        switch(node.op){
+          case "+": return l+r;
+          case "-": return l-r;
+          case "*": return l*r;
+          case "/": return l/r;
+          case "^": return Math.pow(l,r);
+        }
+        return NaN;
+      }
+      case "call": {
+        var a=evalAst(node.a,t,params);
+        switch(node.name){
+          case "u": case "step": return a>=0?1:0;
+          case "exp":  return Math.exp(a);
+          case "sin":  return Math.sin(a);
+          case "cos":  return Math.cos(a);
+          case "abs":  return Math.abs(a);
+          case "rect": return Math.abs(a)<0.5?1:0;
+          case "tri":  return Math.max(0,1-Math.abs(a));
+          case "sqrt": return Math.sqrt(a);
+          case "ln":   return Math.log(a);
+          case "ramp": return Math.max(0,a);
+        }
+        return NaN;
+      }
+    }
+    return NaN;
+  }
+
+  /* ================= impulses in a typed expression =================
+     delta(t), δ(t-2), 3*delta(t), u(t)+2*delta(t-1), f(t)*delta(t-1)...
+     Split an expression into its regular part plus a list of impulses
+     {t0, w} meaning w*delta(t-t0), so the convolution can use the exact
+     sifting property instead of a narrow numeric spike. The argument
+     must be linear: delta(a*t+b) = (1/|a|)*delta(t+b/a). */
+  function containsDelta(node){
+    if(!node)return false;
+    if(node.kind==="delta")return true;
+    return containsDelta(node.a)||containsDelta(node.l)||containsDelta(node.r);
+  }
+  function splitImpulses(ast,params,which,discrete){
+    var raw=[]; // {arg, coeff} before numeric evaluation
+    var V=discrete?"n":"t";
+    var D=function(arg){return fnNotation(V,"delta",arg);};
+    var CTX_MSG="הלם יכול להופיע רק כמחובר או מוכפל בביטוי, למשל "+
+      fnNotation(V,"u",V)+"+2*"+D(V+"-1")+". לא בתוך פונקציה, חזקה או מכנה";
+    function signed(node,sign){
+      return sign<0?{kind:"neg",a:node}:node;
+    }
+    // node contains exactly one delta in multiplicative position
+    function extractCoeff(node){
+      if(node.kind==="delta")
+        return {arg:node.a,coeff:{kind:"num",v:1}};
+      if(node.kind==="neg"){
+        var s=extractCoeff(node.a);
+        return {arg:s.arg,coeff:{kind:"neg",a:s.coeff}};
+      }
+      if(node.kind==="bin"&&(node.op==="*"||node.op==="/")){
+        if(containsDelta(node.l)&&containsDelta(node.r))
+          throw taggedError(which,node.op==="/"
+            ?"הלם במכנה לא נתמך. הלם כותבים כמחובר, למשל "+D(V)+" או 3*"+D(V+"-2")
+            :"אי אפשר להכפיל שני הלמים זה בזה. הלם מופיע כמחובר, למשל "+fnNotation(V,"u",V)+"+2*"+D(V+"-1"));
+        if(containsDelta(node.r)){
+          if(node.op==="/")
+            throw taggedError(which,"הלם במכנה לא נתמך. הלם כותבים "+
+              "כמחובר, למשל "+D(V)+" או 3*"+D(V+"-2"));
+          var sub2=extractCoeff(node.r);
+          return {arg:sub2.arg,
+                  coeff:{kind:"bin",op:"*",l:node.l,r:sub2.coeff}};
+        }
+        var sub=extractCoeff(node.l);
+        return {arg:sub.arg,
+                coeff:{kind:"bin",op:node.op,l:sub.coeff,r:node.r}};
+      }
+      throw taggedError(which,CTX_MSG);
+    }
+    function decompose(node,sign){
+      if(node.kind==="neg")return decompose(node.a,-sign);
+      if(node.kind==="bin"&&(node.op==="+"||node.op==="-")){
+        var l=decompose(node.l,sign);
+        var r=decompose(node.r,node.op==="+"?sign:-sign);
+        if(!l)return r;
+        if(!r)return l;
+        return {kind:"bin",op:"+",l:l,r:r};
+      }
+      if(!containsDelta(node))return signed(node,sign);
+      if(node.kind==="bin"&&(node.op==="*"||node.op==="/")){
+        if(containsDelta(node.r)&&node.op==="/")
+          throw taggedError(which,"הלם במכנה לא נתמך. הלם כותבים "+
+            "כמחובר, למשל "+D(V)+" או 3*"+D(V+"-2"));
+        if(containsDelta(node.l)&&containsDelta(node.r))
+          throw taggedError(which,"אי אפשר להכפיל שני הלמים זה בזה. "+
+            "הלם מופיע כמחובר, למשל "+fnNotation(V,"u",V)+"+2*"+D(V+"-1"));
+        var dSide=containsDelta(node.l)?node.l:node.r;
+        var oSide=containsDelta(node.l)?node.r:node.l;
+        if(dSide.kind==="neg")
+          return decompose({kind:"neg",a:{kind:"bin",op:node.op,
+            l:dSide.a,r:oSide}},sign);
+        if(dSide.kind==="bin"&&(dSide.op==="+"||dSide.op==="-")&&
+           node.op==="*")
+          return decompose({kind:"bin",op:dSide.op,
+            l:{kind:"bin",op:"*",l:dSide.l,r:oSide},
+            r:{kind:"bin",op:"*",l:dSide.r,r:oSide}},sign);
+        if(dSide.kind==="bin"&&(dSide.op==="+"||dSide.op==="-")&&
+           node.op==="/")
+          return decompose({kind:"bin",op:dSide.op,
+            l:{kind:"bin",op:"/",l:dSide.l,r:oSide},
+            r:{kind:"bin",op:"/",l:dSide.r,r:oSide}},sign);
+        var ex=extractCoeff(node);
+        raw.push({arg:ex.arg,coeff:signed(ex.coeff,sign)});
+        return null;
+      }
+      if(node.kind==="delta"){
+        raw.push({arg:node.a,coeff:{kind:"num",v:sign}});
+        return null;
+      }
+      throw taggedError(which,CTX_MSG);
+    }
+    var reg=decompose(ast,1);
+    var impulses=[];
+    raw.forEach(function(item){
+      var f=function(tt){return evalAst(item.arg,tt,params);};
+      var b=f(0),a=f(1)-b;
+      if(!isFinite(a)||!isFinite(b))
+        throw taggedError(which,"ארגומנט ההלם לא מוגדר. כותבים למשל "+D(V+"-2"));
+      if(Math.abs(a)<1e-12)
+        throw taggedError(which,"הארגומנט של delta חייב להשתנות עם "+V+", "+
+          "למשל "+D(V)+" או "+D(V+"-2"));
+      [-2,-1,2,3].forEach(function(tt){
+        var v=f(tt);
+        if(!isFinite(v)||Math.abs(v-(b+a*tt))>1e-6*(1+Math.abs(v)))
+          throw taggedError(which,"ארגומנט ההלם צריך להיות ליניארי ב־"+V+", "+
+            "למשל "+D(V+"-2")+" או "+D(V+"+1"));
+      });
+      var t0=-b/a;
+      if(discrete){
+        // Kronecker delta: it sits on one integer, with no 1/|a| scaling
+        if(Math.abs(t0-Math.round(t0))>1e-9)
+          throw taggedError(which,"הלם בדיד צריך לשבת על מספר שלם, למשל "+
+            D("n-2")+". כאן הוא יוצא ב־"+trimNum(t0));
+        t0=Math.round(t0);
+      }
+      var c=evalAst(item.coeff,t0,params);
+      if(!isFinite(c))
+        throw taggedError(which,"המקדם של ההלם לא מוגדר בנקודת ההלם");
+      var w=discrete?c:c/Math.abs(a);
+      var found=null;
+      impulses.forEach(function(imp){
+        if(Math.abs(imp.t0-t0)<1e-9)found=imp;
+      });
+      if(found)found.w+=w;else impulses.push({t0:t0,w:w});
+    });
+    impulses=impulses.filter(function(imp){return Math.abs(imp.w)>1e-12;});
+    impulses.sort(function(u,v){return u.t0-v.t0;});
+    return {reg:reg||{kind:"num",v:0},impulses:impulses};
+  }
+
+  /* ================= state ================= */
+  var state={
+    t:-1, playing:false, outMode:"product",
+    domain:"cont",      // what the domain toggle shows: cont | disc
+    graphDomain:"cont", // what the graphs actually use (last valid)
+    hMode:"expr",       // what the toggle shows
+    graphMode:"expr",   // what the graphs actually use (last valid system)
+    xAst:null, hAst:null, ode:null,
+    xRegAst:null, hRegAst:null,
+    xImpulses:[], hImpulses:[], yImpulses:[],
+    deltaD:0, hSampler:null, hAnalytic:null, hTerms:null,
+    ic:{y0:0,y1:0}, odeOrder:null,
+    ziSampler:null, ziAnalytic:null, ziActive:false, ziTerms:null,
+    paramNames:[], params:{},
+    yCurve:[], rangeX:null, rangeH:null, rangeP:null, rangeY:null
+  };
+  // xVal/hVal are the regular parts only; impulses live in
+  // state.xImpulses/state.hImpulses and enter y(t) analytically.
+  function xVal(tau){return evalAst(state.xRegAst||state.xAst,tau,state.params);}
+  function hVal(s){
+    if(state.graphDomain==="cont"&&state.graphMode==="ode")
+      return state.hSampler?state.hSampler(s):0;
+    return evalAst(state.hRegAst||state.hAst,s,state.params);
+  }
+  function isDisc(){return state.graphDomain==="disc";}
+  // symbols for the current graphs: t/tau continuous, n/k discrete
+  function sym(){
+    return isDisc()
+      ?{time:"n",tau:"k",y:"y[n]",prod:"x[k]·h[n−k]"}
+      :{time:"t",tau:"τ",y:"y(t)",prod:"x(τ)·h(t−τ)"};
+  }
+
+  /* ================= ODE system: y' + 3y = 2x =================
+     Collect A(s)Y = B(s)X from the typed equation, then
+     h(t) = D*delta(t) + h_r(t)u(t), D = direct feedthrough when
+     deg B = deg A. h_r comes from partial fractions (distinct poles)
+     or numeric state-space integration (repeated poles). */
+  function astHasVar(node){
+    if(!node)return false;
+    if(node.kind==="var")return true;
+    return astHasVar(node.a)||astHasVar(node.l)||astHasVar(node.r);
+  }
+  function splitOdeTerms(side){
+    var terms=[],depth=0,start=0,i,c;
+    for(i=0;i<side.length;i++){
+      c=side[i];
+      if(c==="(")depth++;
+      else if(c===")")depth--;
+      else if((c==="+"||c==="-")&&depth===0&&i>start){
+        var prev=side.slice(start,i).replace(/\s+$/,"");
+        if(prev&&"+-*/^(".indexOf(prev[prev.length-1])<0){
+          terms.push(side.slice(start,i));start=i;
+        }
+      }
+    }
+    terms.push(side.slice(start));
+    return terms.map(function(s){return s.trim();}).filter(function(s){return s;});
+  }
+  function parseOde(src){
+    if(!src||!src.trim())
+      throw new Error("השדה ריק. אפשר לכתוב למשל: y' + 3y = 2x");
+    var s=src.replace(/[′’`´]/g,"'")
+      .replace(/δ/g,"delta")
+      .replace(/[−–—]/g,"-").replace(/[×·]/g,"*")
+      .replace(/d\^?(\d)\s*([yx])\s*\/\s*dt\^?\d/g,function(_,n,v){
+        return v+new Array(+n+1).join("'");
+      })
+      .replace(/d\s*([yx])\s*\/\s*dt/g,"$1'");
+    var sides=s.split("=");
+    if(sides.length!==2)
+      throw new Error("צריך סימן = אחד במשוואה, למשל: y' + 3y = 2x. "+
+        "אם התכוונת לביטוי h(t), עבור למעלה ל״תגובה להלם h(t)״ "+
+        "וכתוב אותו שם. השדה נשאר פתוח לעריכה.");
+    var aAst=[],bAst=[],params=[],seen={};
+    function addCoeff(arr,order,ast,sign){
+      var node=sign<0?{kind:"neg",a:ast}:ast;
+      arr[order]=arr[order]?{kind:"bin",op:"+",l:arr[order],r:node}:node;
+    }
+    function parseCoeff(str,term){
+      var c=str.replace(/\s+/g,"");
+      if(c===""||c==="()"||c==="(+)")c="1";
+      else if(c==="(-)")c="-1";
+      else{
+        if(c[0]==="*")c=c.slice(1);
+        if(c[c.length-1]==="*")c=c.slice(0,-1);
+        if(c[0]==="/")c="1"+c;
+        if(c===""||c==="+" )c="1";
+        else if(c==="-")c="-1";
+      }
+      if(/[yx]/.test(c))
+        throw new Error("האיבר \""+term+"\" לא ליניארי. כל איבר הוא מקדם כפול "+
+          "y, x או נגזרת שלהם, למשל 3y או 2x'");
+      var parsed;
+      try{parsed=parseExpression(c);}
+      catch(e){
+        throw new Error("המקדם באיבר \""+term+"\" לא ברור. מקדם הוא מספר "+
+          "או פרמטר כמו a, למשל 3y או ay");
+      }
+      if(astHasVar(parsed.ast))
+        throw new Error("המקדם באיבר \""+term+"\" תלוי ב־t. כאן המקדמים קבועים, "+
+          "מספר או פרמטר כמו a");
+      parsed.params.forEach(function(n){
+        if(!seen[n]){seen[n]=1;params.push(n);}
+      });
+      return parsed.ast;
+    }
+    function parseSide(side,isLhs){
+      if(!side.trim())
+        throw new Error("צד אחד של המשוואה ריק, למשל: y' + 3y = 2x");
+      splitOdeTerms(side).forEach(function(raw){
+        var sign=1,term=raw,shown=raw.replace(/^\+\s*/,"");
+        if(term[0]==="+")term=term.slice(1).trim();
+        else if(term[0]==="-"){sign=-1;term=term.slice(1).trim();}
+        if(/(sin|cos|exp|ln|sqrt|abs|rect|tri|step|ramp|delta|u)\s*\(/.test(term))
+          throw new Error("האיבר \""+shown+"\" לא שייך למשוואה ליניארית. "+
+            "כל איבר הוא מקדם כפול y, x או נגזרת שלהם");
+        var m=/(^|[^A-Za-z])([yx])('*|\^\((\d+)\)(\(t\))?|(\(t\))?)/.exec(term);
+        var glued=false;
+        if(!m){
+          m=/([A-Za-z])([yx])('*)/.exec(term); // ay, by'
+          glued=!!m;
+        }
+        if(!m){
+          throw new Error("האיבר \""+shown+"\" חופשי, בלי x ובלי y. המשוואה "+
+            "צריכה להיות רק y ונגזרותיו מול x ונגזרותיו, למשל y' + 3y = 2x");
+        }
+        var varName=glued?m[2]:m[2];
+        var order;
+        if(glued)order=m[3].length;
+        else if(m[4]!==undefined)order=+m[4];
+        else order=(m[3].match(/'/g)||[]).length;
+        if(order>4)
+          throw new Error("נגזרת מסדר "+order+" גבוהה מדי כאן, עד סדר 4");
+        var idx=m.index+(glued?1:m[1].length);
+        var rest=term.slice(idx+1)
+          .replace(/^('+\(\s*t\s*\)|'+\s*|\^\((\d+)\)(\(\s*t\s*\))?|\(\s*t\s*\))/,"");
+        if(rest.replace(/\s+/g,"")[0]==="^")
+          throw new Error("האיבר \""+shown+"\" לא ליניארי, יש בו חזקה של "+
+            varName+". כל איבר הוא מקדם כפול "+varName+" או נגזרת שלו");
+        var coeffStr=term.slice(0,idx)+rest;
+        var coeff=parseCoeff(coeffStr,shown);
+        if(varName==="y")addCoeff(aAst,order,coeff,isLhs?sign:-sign);
+        else addCoeff(bAst,order,coeff,isLhs?-sign:sign);
+      });
+    }
+    parseSide(sides[0],true);
+    parseSide(sides[1],false);
+    return {a:aAst,b:bAst,params:params};
+  }
+
+  /* complex helpers + polynomial roots (ascending coefficients) */
+  function cx(re,im){return {re:re,im:im||0};}
+  function cxAdd(a,b){return cx(a.re+b.re,a.im+b.im);}
+  function cxMul(a,b){return cx(a.re*b.re-a.im*b.im,a.re*b.im+a.im*b.re);}
+  function cxDiv(a,b){
+    var d=b.re*b.re+b.im*b.im;
+    return cx((a.re*b.re+a.im*b.im)/d,(a.im*b.re-a.re*b.im)/d);
+  }
+  function cxAbs(a){return Math.hypot(a.re,a.im);}
+  function polyEval(coeffs,z){
+    var acc=cx(0);
+    for(var i=coeffs.length-1;i>=0;i--)
+      acc=cxAdd(cxMul(acc,z),cx(coeffs[i]));
+    return acc;
+  }
+  function polyRoots(a){ // monic, degree n>=1
+    var n=a.length-1,i;
+    if(n===1)return [cx(-a[0])];
+    if(n===2){
+      var disc=a[1]*a[1]-4*a[0];
+      if(disc>=0){
+        var sq=Math.sqrt(disc);
+        return [cx((-a[1]+sq)/2),cx((-a[1]-sq)/2)];
+      }
+      var sq2=Math.sqrt(-disc)/2;
+      return [cx(-a[1]/2,sq2),cx(-a[1]/2,-sq2)];
+    }
+    var radius=1+Math.max.apply(null,a.slice(0,n).map(Math.abs));
+    var roots=[];
+    for(i=0;i<n;i++){
+      var ang=2*Math.PI*i/n+0.4;
+      roots.push(cx(radius*Math.cos(ang),radius*Math.sin(ang)));
+    }
+    for(var iter=0;iter<300;iter++){
+      var maxStep=0;
+      for(i=0;i<n;i++){
+        var denom=cx(1);
+        for(var j=0;j<n;j++)if(j!==i)
+          denom=cxMul(denom,cx(roots[i].re-roots[j].re,roots[i].im-roots[j].im));
+        if(cxAbs(denom)<1e-300)continue;
+        var step=cxDiv(polyEval(a,roots[i]),denom);
+        roots[i]=cx(roots[i].re-step.re,roots[i].im-step.im);
+        maxStep=Math.max(maxStep,cxAbs(step));
+      }
+      if(maxStep<1e-13)break;
+    }
+    return roots;
+  }
+
+  function trimNum(v){
+    var r=Math.abs(v-Math.round(v))<1e-6?Math.round(v):parseFloat(v.toFixed(3));
+    if(r===0)r=0;
+    return String(r).replace("-","−");
+  }
+  function expStr(p){
+    if(Math.abs(p)<1e-9)return "";
+    if(Math.abs(p-1)<1e-9)return "e^(t)";
+    if(Math.abs(p+1)<1e-9)return "e^(−t)";
+    return "e^("+trimNum(p)+"t)";
+  }
+  function coeffStr(c,hasMore){ // c>0
+    if(Math.abs(c-1)<1e-9&&hasMore)return "";
+    return trimNum(c);
+  }
+  function joinSigned(parts){ // [{sign,body}]
+    var out="";
+    parts.forEach(function(pt,i){
+      if(i===0)out+=(pt.sign<0?"−":"")+pt.body;
+      else out+=(pt.sign<0?" − ":" + ")+pt.body;
+    });
+    return out;
+  }
+  // Closed form D*delta + modal terms gated by u, optionally shifted:
+  // shift=2 gives delta(t-2), e^(-(t-2)), u(t-2) and so on.
+  function analyticText(D,terms,shift){
+    shift=shift||0;
+    var inner="t"+(Math.abs(shift)<1e-9?""
+      :shift>0?"−"+trimNum(shift):"+"+trimNum(-shift));
+    var gated="("+inner+")";
+    function expShift(p){
+      if(Math.abs(p)<1e-9)return "";
+      if(Math.abs(shift)<1e-9)return expStr(p);
+      if(Math.abs(p-1)<1e-9)return "e^("+inner+")";
+      if(Math.abs(p+1)<1e-9)return "e^(−("+inner+"))";
+      return "e^("+trimNum(p)+"("+inner+"))";
+    }
+    var parts=[];
+    if(Math.abs(D)>1e-12)
+      parts.push({sign:D<0?-1:1,body:coeffStr(Math.abs(D),true)+"δ"+gated});
+    var regParts=terms.map(function(tm){
+      if(tm.type==="real"){
+        var e=expShift(tm.p);
+        return {sign:tm.c<0?-1:1,
+                body:coeffStr(Math.abs(tm.c),!!e)+e};
+      }
+      var trig=[];
+      [["cos",tm.C],["sin",tm.S]].forEach(function(pair){
+        if(Math.abs(pair[1])<1e-9)return;
+        var arg=Math.abs(tm.beta-1)<1e-9?inner
+          :Math.abs(shift)<1e-9?trimNum(tm.beta)+"t"
+          :trimNum(tm.beta)+"("+inner+")";
+        trig.push({sign:pair[1]<0?-1:1,coef:Math.abs(pair[1]),
+                   fn:pair[0]+"("+arg+")"});
+      });
+      var e2=expShift(tm.alpha);
+      if(trig.length===1)
+        return {sign:trig[0].sign,
+                body:coeffStr(trig[0].coef,true)+e2+trig[0].fn};
+      var inner=joinSigned(trig.map(function(pt){
+        return {sign:pt.sign,body:coeffStr(pt.coef,true)+pt.fn};
+      }));
+      return {sign:1,body:(e2?e2+"·":"")+"("+inner+")"};
+    });
+    var reg="";
+    if(regParts.length===1)reg=joinSigned(regParts)+"·u"+gated;
+    else if(regParts.length>1)reg="("+joinSigned(regParts)+")·u"+gated;
+    if(!parts.length&&!reg)return "0";
+    if(!reg)return joinSigned(parts);
+    if(!parts.length)return reg;
+    var regSign=reg[0]==="−"?-1:1;
+    var regBody=regSign<0?reg.slice(1):reg;
+    return joinSigned(parts.concat([{sign:regSign,body:regBody}]));
+  }
+
+  // Build state.deltaD / state.hSampler / state.hAnalytic from the ODE
+  // coefficients at the current parameter values. Throws tagged "h".
+  function buildOde(){
+    var ode=state.ode,i;
+    function coeffs(arr){
+      var out=[];
+      for(i=0;i<arr.length;i++)
+        out[i]=arr[i]?evalAst(arr[i],0,state.params):0;
+      return out;
+    }
+    var a=coeffs(ode.a),b=coeffs(ode.b);
+    function degree(c){
+      for(var k=c.length-1;k>=0;k--)if(Math.abs(c[k])>1e-12)return k;
+      return -1;
+    }
+    var n=degree(a),m=degree(b);
+    if(n<0)
+      throw taggedError("h","אין y במשוואה. צריך y או נגזרת שלו, למשל y' + 3y = 2x");
+    if(m>n)
+      throw taggedError("h","נגזרת ה־x גבוהה מנגזרת ה־y הגבוהה, אז התגובה "+
+        "כוללת נגזרת של הלם, וזה לא נתמך כאן");
+    var lead=a[n];
+    a=a.slice(0,n+1).map(function(v){return v/lead;});
+    b=b.slice(0,Math.max(m,0)+1).map(function(v){return v/lead;});
+    while(b.length<n)b.push(0);
+    var D=(m===n)?b[n]:0;
+    var b1=[];
+    for(i=0;i<n;i++)b1[i]=(b[i]||0)-D*a[i];
+    state.deltaD=D;
+    state.odeOrder=n;
+    state.hAnalytic=null;state.hTerms=null;
+    state.ziSampler=null;state.ziAnalytic=null;state.ziActive=false;
+    state.ziTerms=null;
+    /* Zero-input response from the initial conditions, for any ODE:
+       Laplace gives Y_zi(s) = P(s)/A(s), where P collects the initial
+       values: sum over k of a[k] * sum over j<k of s^(k-1-j) y^(j)(0).
+       Only y(0) and y'(0) are entered; higher derivatives count as 0.
+       P is zero when both are 0, so the output is then exactly the
+       zero-state convolution, as before. */
+    var icVals=[state.ic.y0,state.ic.y1],pIc=[],k,j;
+    for(i=0;i<n;i++)pIc[i]=0;
+    for(k=1;k<=n;k++)
+      for(j=0;j<k&&j<icVals.length;j++)
+        pIc[k-1-j]+=a[k]*icVals[j];
+    state.ziActive=n>=1&&degree(pIc)>=0;
+    if(n===0){
+      state.hSampler=function(){return 0;};
+      state.hTerms=[];
+      state.hAnalytic="h(t) = "+analyticText(D,[]);
+      return;
+    }
+    var roots=polyRoots(a);
+    var repeated=false;
+    for(i=0;i<n&&!repeated;i++)
+      for(j=i+1;j<n;j++)
+        if(cxAbs(cx(roots[i].re-roots[j].re,roots[i].im-roots[j].im))<
+           1e-4*(1+cxAbs(roots[i])))repeated=true;
+    var aDeriv=[];
+    for(i=1;i<=n;i++)aDeriv[i-1]=a[i]*i;
+    var accurate=roots.every(function(p){
+      return cxAbs(polyEval(a,p))<1e-6*(1+Math.pow(cxAbs(p),n));
+    });
+    var modal=!repeated&&accurate;
+    // inverse Laplace of num(s)/A(s) for t>=0, distinct poles:
+    // residues at the characteristic roots, as a sampler and as terms
+    function modalResponse(num){
+      var residues=roots.map(function(p){
+        return cxDiv(polyEval(num,p),polyEval(aDeriv,p));
+      });
+      var terms=[],used=[];
+      var order=roots.map(function(p,idx){return idx;}).sort(function(u,v){
+        return roots[v].re-roots[u].re||Math.abs(roots[v].im)-Math.abs(roots[u].im);
+      });
+      order.forEach(function(idx){
+        if(used[idx])return;
+        var p=roots[idx],r=residues[idx];
+        if(Math.abs(p.im)>1e-7){
+          if(p.im<0)return; // handled with its conjugate
+          for(var q=0;q<n;q++)
+            if(Math.abs(roots[q].re-p.re)<1e-6&&
+               Math.abs(roots[q].im+p.im)<1e-6)used[q]=1;
+          used[idx]=1;
+          if(Math.abs(2*r.re)>1e-9||Math.abs(2*r.im)>1e-9)
+            terms.push({type:"complex",alpha:p.re,beta:Math.abs(p.im),
+                        C:2*r.re,S:-2*r.im});
+        }else{
+          used[idx]=1;
+          if(Math.abs(r.re)>1e-9)
+            terms.push({type:"real",p:p.re,c:r.re});
+        }
+      });
+      return {terms:terms,sampler:function(s){
+        if(s<0)return 0;
+        var sum=0;
+        for(var q=0;q<n;q++){
+          var p=roots[q],r=residues[q],e=Math.exp(p.re*s);
+          sum+=e*(r.re*Math.cos(p.im*s)-r.im*Math.sin(p.im*s));
+        }
+        return sum;
+      }};
+    }
+    // repeated poles: integrate the companion state-space form with RK4
+    // from the given initial state, reading out outCoeffs . z
+    function rkResponse(init,outCoeffs){
+      var horizon=Math.max(18,T_MAX+2,(T_MAX-T_MIN)+10);
+      var step=horizon>60?0.005:0.002;
+      var steps=Math.ceil(horizon/step),table=new Float64Array(steps+1);
+      var z=new Float64Array(n),q;
+      for(q=0;q<n;q++)z[q]=init[q]||0;
+      function deriv(zz){
+        var dz=new Float64Array(n),acc=0;
+        for(var q2=0;q2<n-1;q2++)dz[q2]=zz[q2+1];
+        for(q2=0;q2<n;q2++)acc-=a[q2]*zz[q2];
+        dz[n-1]=acc;
+        return dz;
+      }
+      function output(zz){
+        var acc=0;
+        for(var q2=0;q2<n;q2++)acc+=(outCoeffs[q2]||0)*zz[q2];
+        return acc;
+      }
+      table[0]=output(z);
+      for(var s2=1;s2<=steps;s2++){
+        var k1=deriv(z),z2=new Float64Array(n);
+        for(q=0;q<n;q++)z2[q]=z[q]+step/2*k1[q];
+        var k2=deriv(z2);
+        for(q=0;q<n;q++)z2[q]=z[q]+step/2*k2[q];
+        var k3=deriv(z2);
+        for(q=0;q<n;q++)z2[q]=z[q]+step*k3[q];
+        var k4=deriv(z2);
+        for(q=0;q<n;q++)z[q]+=step/6*(k1[q]+2*k2[q]+2*k3[q]+k4[q]);
+        table[s2]=output(z);
+      }
+      return function(s){
+        if(s<0)return 0;
+        var pos=Math.min(s/step,steps-0.001),idx=Math.floor(pos),f=pos-idx;
+        return table[idx]*(1-f)+table[idx+1]*f;
+      };
+    }
+    if(degree(b1)<0){
+      state.hSampler=function(){return 0;};
+      state.hTerms=[];
+      state.hAnalytic="h(t) = "+analyticText(D,[]);
+    }else if(modal){
+      var hr=modalResponse(b1);
+      state.hTerms=hr.terms;
+      state.hAnalytic="h(t) = "+analyticText(D,hr.terms);
+      state.hSampler=hr.sampler;
+    }else{
+      var initH=[];initH[n-1]=1;
+      state.hSampler=rkResponse(initH,b1);
+    }
+    if(state.ziActive){
+      if(modal){
+        var zr=modalResponse(pIc);
+        state.ziTerms=zr.terms;
+        state.ziAnalytic=analyticText(0,zr.terms);
+        state.ziSampler=zr.sampler;
+      }else{
+        // homogeneous solution starting from [y(0), y'(0), 0, ...]
+        state.ziSampler=rkResponse(icVals,[1]);
+      }
+    }
+  }
+  // zero-input contribution at time t; only in ODE mode, only from t=0 on
+  function ziVal(t){
+    if(state.graphDomain!=="cont"||state.graphMode!=="ode"||
+       !state.ziActive||!state.ziSampler||t<0)
+      return 0;
+    return state.ziSampler(t);
+  }
+
+  function fmt(v,d){
+    if(!isFinite(v)) return "∞";
+    if(d===undefined)d=2;
+    if(Math.abs(v)<0.5*Math.pow(10,-d)) v=0;
+    return v.toFixed(d).replace("-","−");
+  }
+  function makeRange(lo,hi){
+    lo=Math.min(lo,0); hi=Math.max(hi,0);
+    var span=hi-lo;
+    if(span<0.6){hi+=0.3-span/2; lo-=0.3-span/2; span=hi-lo;}
+    var pad=span*0.12+0.05;
+    return {lo:lo-pad,hi:hi+pad};
+  }
+  function taggedError(which,msg){
+    var e=new Error(msg); e.which=which; return e;
+  }
+  var HUGE_MSG="הערכים גדלים מאוד בחלון הגרף. אם האות מוגדר רק מזמן אפס "+
+    "והלאה, הוסיפו *u(t) בסוף הביטוי.";
+  var UNDEF_MSG="הביטוי לא מוגדר בחלק מהתחום, למשל בגלל חלוקה באפס "+
+    "או שורש של מספר שלילי.";
+
+  function hugeMsg(){
+    return isDisc()
+      ?"הערכים גדלים מאוד בחלון הגרף. אם האות מוגדר רק מ־n=0 והלאה, "+
+       "הוסיפו *u[n] בסוף הביטוי."
+      :HUGE_MSG;
+  }
+  // discrete stem values: regular part plus any Kronecker impulse there
+  function impAt(list,pos){
+    var sum=0;
+    list.forEach(function(imp){if(imp.t0===pos)sum+=imp.w;});
+    return sum;
+  }
+  function xStemVal(k){return xVal(k)+impAt(state.xImpulses,k);}
+  function hStemVal(n,k){return hVal(n-k)+impAt(state.hImpulses,n-k);}
+  function prodStemVal(n,k){
+    var xr=xVal(k),hr=hVal(n-k);
+    var xi=impAt(state.xImpulses,k),hi=impAt(state.hImpulses,n-k);
+    return xr*hr+xi*hr+hi*xr+xi*hi;
+  }
+
+  // Discrete convolution sum y[n] = sum_k x[k] h[n-k] on the n window.
+  function computeDiscData(){
+    var xs=splitImpulses(state.xAst,state.params,"x",true);
+    state.xRegAst=xs.reg;state.xImpulses=xs.impulses;
+    state.deltaD=0;state.hTerms=null;state.ziTerms=null;
+    state.ziActive=false;state.ziAnalytic=null;state.ziSampler=null;
+    var hs=splitImpulses(state.hAst,state.params,"h",true);
+    state.hRegAst=hs.reg;state.hImpulses=hs.impulses;
+    state.yImpulses=[]; // impulse*impulse is an ordinary stem value here
+    var N_MIN=T_MIN,N_MAX=T_MAX,K_MIN=TAU_MIN,K_MAX=TAU_MAX;
+    // y[n] is computed over the whole shared graph window, not just the
+    // slider window, so its graph uses the same axis as x[k] and h[n-k]
+    var Y_MIN=TAU_MIN,Y_MAX=TAU_MAX;
+    var MARGIN=40,kLo=N_MIN-MARGIN,kHi=N_MAX+MARGIN;
+    var k,n,s,v;
+    var xCache={},hCache={};
+    function xReg(kk){
+      if(!(kk in xCache)){
+        v=xVal(kk);
+        if(!isFinite(v))throw taggedError("x",UNDEF_MSG);
+        xCache[kk]=v;
+      }
+      return xCache[kk];
+    }
+    function hReg(ss){
+      if(!(ss in hCache)){
+        v=hVal(ss);
+        if(!isFinite(v))throw taggedError("h",UNDEF_MSG);
+        hCache[ss]=v;
+      }
+      return hCache[ss];
+    }
+    for(k=kLo;k<=kHi;k++)xReg(k);
+    for(s=Y_MIN-kHi;s<=Y_MAX-kLo;s++)hReg(s);
+    var xLo=Infinity,xHi=-Infinity,hLo=Infinity,hHi=-Infinity;
+    for(k=K_MIN;k<=K_MAX;k++){v=xStemVal(k);if(v<xLo)xLo=v;if(v>xHi)xHi=v;}
+    for(s=N_MIN-K_MAX;s<=N_MAX-K_MIN;s++){
+      v=hReg(s)+impAt(state.hImpulses,s);
+      if(v<hLo)hLo=v;if(v>hHi)hHi=v;
+    }
+    if(Math.max(Math.abs(xLo),Math.abs(xHi))>1e6)
+      throw taggedError("x",hugeMsg());
+    if(Math.max(Math.abs(hLo),Math.abs(hHi))>1e6)
+      throw taggedError("h",hugeMsg());
+    state.yCurve=[];
+    var yLo=Infinity,yHi=-Infinity,pLo=Infinity,pHi=-Infinity;
+    for(n=Y_MIN;n<=Y_MAX;n++){
+      var y=0;
+      for(k=kLo;k<=kHi;k++){
+        var xv=xCache[k];
+        if(xv!==0)y+=xv*hCache[n-k];
+      }
+      state.xImpulses.forEach(function(imp){y+=imp.w*hReg(n-imp.t0);});
+      state.hImpulses.forEach(function(imp){y+=imp.w*xReg(n-imp.t0);});
+      state.xImpulses.forEach(function(xi){
+        state.hImpulses.forEach(function(hj){
+          if(n===xi.t0+hj.t0)y+=xi.w*hj.w;
+        });
+      });
+      if(!isFinite(y))throw taggedError("both",hugeMsg());
+      state.yCurve.push({t:n,y:y});
+      if(y<yLo)yLo=y;if(y>yHi)yHi=y;
+      // the product graph only ever shows n inside the slider window
+      if(n>=N_MIN&&n<=N_MAX){
+        for(k=K_MIN;k<=K_MAX;k++){
+          v=prodStemVal(n,k);
+          if(v<pLo)pLo=v;if(v>pHi)pHi=v;
+        }
+      }
+    }
+    if(Math.max(Math.abs(yLo),Math.abs(yHi))>1e7)
+      throw taggedError("both",hugeMsg());
+    state.rangeX=makeRange(xLo,xHi);
+    state.rangeH=makeRange(hLo,hHi);
+    state.rangeP=makeRange(pLo,pHi);
+    state.rangeY=makeRange(yLo,yHi);
+  }
+
+  // Validate sampled values and compute y(t) on a grid by direct summation.
+  function computeData(){
+    if(isDisc()){computeDiscData();return;}
+    var xs=splitImpulses(state.xAst,state.params,"x",false);
+    state.xRegAst=xs.reg;state.xImpulses=xs.impulses;
+    if(state.graphMode==="ode"){
+      buildOde();
+      state.hImpulses=state.deltaD?[{t0:0,w:state.deltaD}]:[];
+    }else{
+      state.deltaD=0;state.hTerms=null;state.ziTerms=null;
+      state.ziActive=false;state.ziAnalytic=null;state.ziSampler=null;
+      var hs=splitImpulses(state.hAst,state.params,"h",false);
+      state.hRegAst=hs.reg;state.hImpulses=hs.impulses;
+    }
+    // impulse * impulse is an impulse in y itself: drawn as an arrow,
+    // kept out of the numeric y curve
+    state.yImpulses=[];
+    state.xImpulses.forEach(function(xi){
+      state.hImpulses.forEach(function(hj){
+        var t0=xi.t0+hj.t0,w=xi.w*hj.w,found=null;
+        state.yImpulses.forEach(function(imp){
+          if(Math.abs(imp.t0-t0)<1e-9)found=imp;
+        });
+        if(found)found.w+=w;else state.yImpulses.push({t0:t0,w:w});
+      });
+    });
+    state.yImpulses=state.yImpulses.filter(function(imp){
+      return Math.abs(imp.w)>1e-12;
+    });
+    // tau grid follows the time window: [T_MIN-8, T_MAX+4], which is
+    // [-10,10] for the default window, as before
+    var I_MIN=Math.round((T_MIN-8)/DT),I_MAX=Math.round((T_MAX+4)/DT)-1;
+    // y(t) is computed over the whole shared graph window, not just the
+    // slider window, so its graph uses the same axis as x(τ) and h(t−τ)
+    var jMin=Math.round(TAU_MIN/DT),jMax=Math.round(TAU_MAX/DT);
+    var i,j,k,tau,s,v;
+    var xS=new Float64Array(I_MAX-I_MIN+1);
+    var xLo=Infinity,xHi=-Infinity;
+    for(i=I_MIN;i<=I_MAX;i++){
+      tau=(i+0.5)*DT; v=xVal(tau);
+      if(!isFinite(v)) throw taggedError("x",UNDEF_MSG);
+      xS[i-I_MIN]=v;
+      if(tau>=TAU_MIN&&tau<=TAU_MAX){if(v<xLo)xLo=v; if(v>xHi)xHi=v;}
+    }
+    if(Math.max(Math.abs(xLo),Math.abs(xHi))>1e6) throw taggedError("x",HUGE_MSG);
+    // h sampled at half-grid points (k+0.5)*DT so that h(t-tau) lands on samples
+    var K_MIN=jMin-I_MAX-1,K_MAX=jMax-I_MIN-1;
+    var hS=new Float64Array(K_MAX-K_MIN+1);
+    var hLo=Infinity,hHi=-Infinity;
+    for(k=K_MIN;k<=K_MAX;k++){
+      s=(k+0.5)*DT; v=hVal(s);
+      if(!isFinite(v)) throw taggedError("h",UNDEF_MSG);
+      hS[k-K_MIN]=v;
+      if(s>=T_MIN-TAU_MAX&&s<=T_MAX-TAU_MIN){if(v<hLo)hLo=v; if(v>hHi)hHi=v;}
+    }
+    if(Math.max(Math.abs(hLo),Math.abs(hHi))>1e6)
+      throw taggedError("h",state.graphMode==="ode"
+        ?"התגובה להלם גדלה מאוד בחלון הגרף, המערכת לא יציבה."
+        :HUGE_MSG);
+
+    state.yCurve=[];
+    var yLo=Infinity,yHi=-Infinity;
+    for(j=jMin;j<=jMax;j++){
+      var sum=0;
+      for(i=I_MIN;i<=I_MAX;i++){
+        var xv=xS[i-I_MIN];
+        if(xv!==0) sum+=xv*hS[j-i-1-K_MIN];
+      }
+      // sifting: w*delta(t-a) * h_reg = w*h_reg(t-a), and symmetrically
+      var y=sum*DT;
+      state.xImpulses.forEach(function(imp){
+        y+=imp.w*hVal(j*DT-imp.t0);
+      });
+      state.hImpulses.forEach(function(imp){
+        y+=imp.w*xVal(j*DT-imp.t0);
+      });
+      y+=ziVal(j*DT); // zero-input response, on top of the convolution
+      if(!isFinite(y)) throw taggedError("both",HUGE_MSG);
+      state.yCurve.push({t:j*DT,y:y});
+      if(y<yLo)yLo=y; if(y>yHi)yHi=y;
+    }
+    if(Math.max(Math.abs(yLo),Math.abs(yHi))>1e7) throw taggedError("both",HUGE_MSG);
+    state.rangeX=makeRange(xLo,xHi);
+    state.rangeH=makeRange(hLo,hHi);
+    var pVals=[xLo*hLo,xLo*hHi,xHi*hLo,xHi*hHi];
+    state.rangeP=makeRange(Math.min.apply(null,pVals),Math.max.apply(null,pVals));
+    state.rangeY=makeRange(yLo,yHi);
+  }
+
+  function yAt(t){
+    var c=state.yCurve;
+    if(!c.length) return 0;
+    if(isDisc()){
+      var di=Math.max(0,Math.min(c.length-1,Math.round(t)-c[0].t));
+      return c[di].y;
+    }
+    var idx=(t-c[0].t)/DT;
+    if(idx<=0) return c[0].y;
+    if(idx>=c.length-1) return c[c.length-1].y;
+    var i=Math.floor(idx), f=idx-i;
+    return c[i].y*(1-f)+c[i+1].y*f;
+  }
+
+  // tau segments (within the graph window) where both signals are nonzero
+  function overlapSegments(t){
+    var segs=[],start=null,prev=null;
+    if(isDisc()){
+      for(var k=TAU_MIN;k<=TAU_MAX;k++){
+        var bothD=Math.abs(xStemVal(k))>1e-12&&Math.abs(hStemVal(t,k))>1e-12;
+        if(bothD&&start===null)start=k;
+        if(!bothD&&start!==null){segs.push({lo:start-0.5,hi:k-0.5});start=null;}
+      }
+      if(start!==null)segs.push({lo:start-0.5,hi:TAU_MAX+0.5});
+      return segs;
+    }
+    var step=Math.max(0.01,(TAU_MAX-TAU_MIN)/1200);
+    for(var tau=TAU_MIN+step/2;tau<=TAU_MAX;tau+=step){
+      var both=Math.abs(xVal(tau))>1e-12&&Math.abs(hVal(t-tau))>1e-12;
+      if(both&&start===null)start=tau-step/2;
+      if(!both&&start!==null){segs.push({lo:start,hi:prev+step/2});start=null;}
+      prev=tau;
+    }
+    if(start!==null)segs.push({lo:start,hi:TAU_MAX});
+    var merged=[];
+    segs.forEach(function(sg){
+      var last=merged[merged.length-1];
+      if(last&&sg.lo-last.hi<0.04)last.hi=sg.hi; else merged.push({lo:sg.lo,hi:sg.hi});
+    });
+    return merged.filter(function(sg){return sg.hi-sg.lo>0.015;});
+  }
+
+  /* ================= plotting ================= */
+  function colors(){
+    var cs=getComputedStyle(document.documentElement);
+    function g(n){return cs.getPropertyValue(n).trim();}
+    return {muted:g("--muted"),grid:g("--grid"),axis:g("--axis"),
+            x:g("--x"),h:g("--h"),prod:g("--prod"),band:g("--band")};
+  }
+  // one margin set for all three graphs: M.l is recomputed before each
+  // draw pass from the widest y tick label among them (alignPlotMargins),
+  // so differing label widths never shift one graph's plot area or its
+  // origin relative to the others
+  var M={l:42,r:14,t:18,b:28};
+  // the horizontal axis window every graph uses, in both output modes;
+  // discrete stems get half a step of room at each end
+  function axisWindow(){
+    return isDisc()?{lo:TAU_MIN-0.5,hi:TAU_MAX+0.5}:{lo:TAU_MIN,hi:TAU_MAX};
+  }
+  function setup(cv){
+    var dpr=window.devicePixelRatio||1;
+    var w=cv.clientWidth,h=cv.clientHeight;
+    if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){
+      cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
+    }
+    var ctx=cv.getContext("2d");
+    ctx.direction="ltr";
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,w,h);
+    return {ctx:ctx,w:w,h:h,pw:w-M.l-M.r,ph:h-M.t-M.b};
+  }
+  function niceStep(span){
+    var target=span/4,steps=[0.1,0.2,0.25,0.5,1,2,2.5,5,10,20,50,100,200,500,1000,
+                             2000,5000,10000,20000,50000,100000,200000,500000,1000000];
+    for(var i=0;i<steps.length;i++)if(steps[i]>=target)return steps[i];
+    return 1000000;
+  }
+  // y tick values and label precision for a range; shared by axes() and
+  // by the margin computation, so the measured labels are the drawn ones
+  function yTicks(range){
+    var step=niceStep(range.hi-range.lo);
+    var dec=step<1?(step<0.25?2:1):0,values=[];
+    for(var gy=Math.ceil(range.lo/step)*step;gy<=range.hi+1e-9;gy+=step)
+      values.push(gy);
+    return {dec:dec,values:values};
+  }
+  function axes(p,xMin,xMax,range,xLabel,C){
+    var ctx=p.ctx,yMin=range.lo,yMax=range.hi;
+    function X(v){return M.l+(v-xMin)/(xMax-xMin)*p.pw;}
+    function Y(v){return M.t+(yMax-v)/(yMax-yMin)*p.ph;}
+    ctx.font="11px 'IBM Plex Mono',monospace";
+    var xSpan=xMax-xMin;
+    var xStep=xSpan<=20?1:xSpan<=40?2:xSpan<=100?5:10;
+    for(var gx=Math.ceil(xMin/xStep)*xStep;gx<=xMax+1e-9;gx+=xStep){
+      ctx.strokeStyle=C.grid;ctx.lineWidth=1;
+      ctx.beginPath();ctx.moveTo(X(gx),M.t);ctx.lineTo(X(gx),M.t+p.ph);ctx.stroke();
+      ctx.fillStyle=C.muted;ctx.textAlign="center";
+      ctx.fillText(String(gx).replace("-","−"),X(gx),M.t+p.ph+17);
+    }
+    var ticks=yTicks(range);
+    ticks.values.forEach(function(gy){
+      ctx.strokeStyle=C.grid;
+      ctx.beginPath();ctx.moveTo(M.l,Y(gy));ctx.lineTo(M.l+p.pw,Y(gy));ctx.stroke();
+      ctx.fillStyle=C.muted;ctx.textAlign="right";
+      ctx.fillText(fmt(gy,ticks.dec),M.l-5,Y(gy)+4);
+    });
+    ctx.strokeStyle=C.axis;ctx.lineWidth=1.4;
+    ctx.beginPath();ctx.moveTo(M.l,Y(0));ctx.lineTo(M.l+p.pw,Y(0));ctx.stroke();
+    if(xMin<0&&xMax>0){
+      ctx.beginPath();ctx.moveTo(X(0),M.t);ctx.lineTo(X(0),M.t+p.ph);ctx.stroke();
+    }
+    ctx.fillStyle=C.muted;ctx.textAlign="right";ctx.font="italic 12px 'IBM Plex Mono',monospace";
+    ctx.fillText(xLabel,M.l+p.pw,M.t-5);
+    return {X:X,Y:Y};
+  }
+  function bands(p,ax,segs,C){
+    var ctx=p.ctx;
+    ctx.fillStyle=C.band;
+    segs.forEach(function(sg){
+      ctx.fillRect(ax.X(sg.lo),M.t,ax.X(sg.hi)-ax.X(sg.lo),p.ph);
+    });
+  }
+  function tMarker(p,ax,t,C,label){
+    if(t<TAU_MIN||t>TAU_MAX)return;
+    var ctx=p.ctx;
+    ctx.strokeStyle=C.h;ctx.lineWidth=1.3;ctx.setLineDash([3,3]);
+    ctx.beginPath();ctx.moveTo(ax.X(t),M.t);ctx.lineTo(ax.X(t),M.t+p.ph);ctx.stroke();
+    ctx.setLineDash([]);
+    if(label){
+      ctx.fillStyle=C.h;ctx.font="600 11px 'IBM Plex Mono',monospace";ctx.textAlign="center";
+      ctx.fillText(isDisc()?"k=n":"τ=t",ax.X(t),M.t-5);
+    }
+  }
+  function plotFn(p,ax,xMin,xMax,fn,color,width,fill){
+    var ctx=p.ctx,N=Math.max(300,Math.round(p.pw*1.5)),i,v;
+    function trace(){
+      ctx.beginPath();
+      for(i=0;i<=N;i++){
+        v=xMin+(xMax-xMin)*i/N;
+        if(i===0)ctx.moveTo(ax.X(v),ax.Y(fn(v)));else ctx.lineTo(ax.X(v),ax.Y(fn(v)));
+      }
+    }
+    if(fill){
+      trace();
+      ctx.lineTo(ax.X(xMax),ax.Y(0));ctx.lineTo(ax.X(xMin),ax.Y(0));ctx.closePath();
+      ctx.save();ctx.fillStyle=color;ctx.globalAlpha=.24;ctx.fill();ctx.restore();
+    }
+    trace();
+    ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineJoin="round";ctx.stroke();
+  }
+
+  // discrete stem plot: a line from zero with a dot at the value
+  function plotStems(p,ax,kMin,kMax,fn,color){
+    var ctx=p.ctx;
+    ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=2.4;ctx.lineCap="round";
+    for(var k=kMin;k<=kMax;k++){
+      var v=fn(k),x=ax.X(k);
+      ctx.beginPath();ctx.moveTo(x,ax.Y(0));ctx.lineTo(x,ax.Y(v));ctx.stroke();
+      ctx.beginPath();ctx.arc(x,ax.Y(v),3.6,0,Math.PI*2);ctx.fill();
+    }
+    ctx.lineCap="butt";
+  }
+
+  // A delta impulse cannot be drawn as a curve: draw it as an arrow
+  function drawDelta(p,ax,t,weight,color,label,xMin,xMax){
+    if(xMin===undefined){xMin=TAU_MIN;xMax=TAU_MAX;}
+    if(t<xMin||t>xMax||Math.abs(weight)<1e-12)return;
+    var ctx=p.ctx,x=ax.X(t),y0=ax.Y(0);
+    var yTip=weight>0?M.t+15:M.t+p.ph-15;
+    ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=2.6;
+    ctx.beginPath();ctx.moveTo(x,y0);ctx.lineTo(x,yTip);ctx.stroke();
+    var dir=weight>0?-1:1;
+    ctx.beginPath();
+    ctx.moveTo(x,yTip+dir*2);
+    ctx.lineTo(x-5.5,yTip-dir*8);
+    ctx.lineTo(x+5.5,yTip-dir*8);
+    ctx.closePath();ctx.fill();
+    if(label){
+      ctx.font="700 12px 'IBM Plex Mono',monospace";
+      ctx.textAlign=x>M.l+p.pw-44?"right":"left";
+      ctx.fillText(label,x+(ctx.textAlign==="right"?-8:8),yTip+4);
+    }
+  }
+  function deltaLabel(D){
+    if(Math.abs(D-1)<1e-9)return "δ";
+    if(Math.abs(D+1)<1e-9)return "−δ";
+    return trimNum(D)+"δ";
+  }
+  function impulseBody(wAbs,t0){ // wAbs>0: "3δ(t−2)"
+    var coef=Math.abs(wAbs-1)<1e-9?"":trimNum(wAbs);
+    var arg="t"+(Math.abs(t0)<1e-9?""
+      :t0>0?"−"+trimNum(t0):"+"+trimNum(-t0));
+    return coef+"δ("+arg+")";
+  }
+
+  var el=function(id){return document.getElementById(id);};
+  var cvX=el("cv-x"),cvH=el("cv-h"),cvOut=el("cv-out");
+
+  // Set the shared left margin from the widest y tick label across all
+  // four ranges (input, system, product, output), so every graph's plot
+  // area starts and ends at the same x and switching the output tab
+  // does not move the axes either.
+  function alignPlotMargins(){
+    var ctx=cvX.getContext("2d");
+    ctx.font="11px 'IBM Plex Mono',monospace";
+    var widest=0;
+    [state.rangeX,state.rangeH,state.rangeP,state.rangeY].forEach(function(range){
+      if(!range)return;
+      var ticks=yTicks(range);
+      ticks.values.forEach(function(gy){
+        var w=ctx.measureText(fmt(gy,ticks.dec)).width;
+        if(w>widest)widest=w;
+      });
+    });
+    // label, its 5px gap to the axis, and a little room at the edge
+    M.l=Math.max(42,Math.min(96,Math.ceil(widest)+11));
+  }
+
+  function drawDisc(C,segs){
+    var t=state.t,p,ax,aw=axisWindow();
+    p=setup(cvX);ax=axes(p,aw.lo,aw.hi,state.rangeX,"k",C);
+    bands(p,ax,segs,C);
+    plotStems(p,ax,TAU_MIN,TAU_MAX,function(k){return xStemVal(k);},C.x);
+    tMarker(p,ax,t,C,false);
+    p=setup(cvH);ax=axes(p,aw.lo,aw.hi,state.rangeH,"k",C);
+    bands(p,ax,segs,C);
+    plotStems(p,ax,TAU_MIN,TAU_MAX,function(k){return hStemVal(t,k);},C.h);
+    tMarker(p,ax,t,C,true);
+    p=setup(cvOut);
+    if(state.outMode==="product"){
+      ax=axes(p,aw.lo,aw.hi,state.rangeP,"k",C);
+      bands(p,ax,segs,C);
+      plotStems(p,ax,TAU_MIN,TAU_MAX,function(k){return prodStemVal(t,k);},C.prod);
+      tMarker(p,ax,t,C,false);
+    }else{
+      ax=axes(p,aw.lo,aw.hi,state.rangeY,"n",C);
+      plotStems(p,ax,TAU_MIN,t,function(n){return yAt(n);},C.prod);
+      var ctx=p.ctx,yv=yAt(t);
+      ctx.strokeStyle=C.prod;ctx.globalAlpha=.5;ctx.setLineDash([3,3]);ctx.lineWidth=1.2;
+      ctx.beginPath();ctx.moveTo(ax.X(t),M.t);ctx.lineTo(ax.X(t),M.t+p.ph);ctx.stroke();
+      ctx.setLineDash([]);ctx.globalAlpha=1;
+      ctx.fillStyle=C.prod;
+      ctx.beginPath();ctx.arc(ax.X(t),ax.Y(yv),5.5,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle="#fff";ctx.lineWidth=2;ctx.stroke();
+      ctx.font="700 12px 'IBM Plex Mono',monospace";ctx.fillStyle=C.prod;
+      var lx=ax.X(t),align="center";
+      if(lx>M.l+p.pw-36)align="right";else if(lx<M.l+36)align="left";
+      ctx.textAlign=align;
+      var ly=ax.Y(yv)-12;
+      if(ly<M.t+12)ly=ax.Y(yv)+20;
+      ctx.fillText(fmt(yv,3),lx,ly);
+    }
+  }
+
+  function draw(C,segs){
+    alignPlotMargins();
+    if(isDisc()){drawDisc(C,segs);return;}
+    var t=state.t,p,ax,aw=axisWindow();
+    // 1. input on the tau axis
+    p=setup(cvX);ax=axes(p,aw.lo,aw.hi,state.rangeX,"τ",C);
+    bands(p,ax,segs,C);
+    plotFn(p,ax,TAU_MIN,TAU_MAX,function(tau){return xVal(tau);},C.x,2.6,true);
+    state.xImpulses.forEach(function(imp){
+      drawDelta(p,ax,imp.t0,imp.w,C.x,deltaLabel(imp.w));
+    });
+    tMarker(p,ax,t,C,false);
+    // 2. system, flipped and sliding
+    p=setup(cvH);ax=axes(p,aw.lo,aw.hi,state.rangeH,"τ",C);
+    bands(p,ax,segs,C);
+    plotFn(p,ax,TAU_MIN,TAU_MAX,function(tau){return hVal(t-tau);},C.h,2.6,true);
+    tMarker(p,ax,t,C,true);
+    state.hImpulses.forEach(function(imp){
+      drawDelta(p,ax,t-imp.t0,imp.w,C.h,deltaLabel(imp.w));
+    });
+    // 3. output: product with shaded area, or y(t) building up
+    p=setup(cvOut);
+    if(state.outMode==="product"){
+      ax=axes(p,aw.lo,aw.hi,state.rangeP,"τ",C);
+      bands(p,ax,segs,C);
+      plotFn(p,ax,TAU_MIN,TAU_MAX,function(tau){return xVal(tau)*hVal(t-tau);},C.prod,2.6,true);
+      tMarker(p,ax,t,C,false);
+      // each impulse contributes an arrow whose weight is its share of y(t)
+      state.xImpulses.forEach(function(imp){
+        var wgt=imp.w*hVal(t-imp.t0);
+        drawDelta(p,ax,imp.t0,wgt,C.prod,deltaLabel(wgt));
+      });
+      state.hImpulses.forEach(function(imp){
+        var pos=t-imp.t0,clash=false;
+        state.xImpulses.forEach(function(xi){
+          if(Math.abs(xi.t0-pos)<1e-9)clash=true;
+        });
+        if(clash)return; // both impulses meet: y itself has an impulse
+        var wgt=imp.w*xVal(t-imp.t0);
+        drawDelta(p,ax,pos,wgt,C.prod,deltaLabel(wgt));
+      });
+    }else{
+      ax=axes(p,aw.lo,aw.hi,state.rangeY,"t",C);
+      var ctx=p.ctx,i,pt,started=false,yv=yAt(t);
+      // keep the curve inside the shared plot area even when the first
+      // computed point lands a grid step outside the axis window
+      ctx.save();
+      ctx.beginPath();ctx.rect(M.l,M.t,p.pw,p.ph);ctx.clip();
+      ctx.beginPath();
+      for(i=0;i<state.yCurve.length;i++){
+        pt=state.yCurve[i];if(pt.t>t)break;
+        if(!started){ctx.moveTo(ax.X(pt.t),ax.Y(0));ctx.lineTo(ax.X(pt.t),ax.Y(pt.y));started=true;}
+        else ctx.lineTo(ax.X(pt.t),ax.Y(pt.y));
+      }
+      ctx.lineTo(ax.X(t),ax.Y(yv));ctx.lineTo(ax.X(t),ax.Y(0));ctx.closePath();
+      ctx.save();ctx.fillStyle=C.prod;ctx.globalAlpha=.15;ctx.fill();ctx.restore();
+      ctx.beginPath();started=false;
+      for(i=0;i<state.yCurve.length;i++){
+        pt=state.yCurve[i];if(pt.t>t)break;
+        if(!started){ctx.moveTo(ax.X(pt.t),ax.Y(pt.y));started=true;}
+        else ctx.lineTo(ax.X(pt.t),ax.Y(pt.y));
+      }
+      ctx.lineTo(ax.X(t),ax.Y(yv));
+      ctx.strokeStyle=C.prod;ctx.lineWidth=2.8;ctx.lineJoin="round";ctx.stroke();
+      ctx.restore();
+      ctx.strokeStyle=C.prod;ctx.globalAlpha=.5;ctx.setLineDash([3,3]);ctx.lineWidth=1.2;
+      ctx.beginPath();ctx.moveTo(ax.X(t),M.t);ctx.lineTo(ax.X(t),M.t+p.ph);ctx.stroke();
+      ctx.setLineDash([]);ctx.globalAlpha=1;
+      ctx.fillStyle=C.prod;
+      ctx.beginPath();ctx.arc(ax.X(t),ax.Y(yv),5.5,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle="#fff";ctx.lineWidth=2;ctx.stroke();
+      ctx.font="700 12px 'IBM Plex Mono',monospace";ctx.fillStyle=C.prod;
+      var lx=ax.X(t),align="center";
+      if(lx>M.l+p.pw-36)align="right";else if(lx<M.l+36)align="left";
+      ctx.textAlign=align;
+      var ly=ax.Y(yv)-12;
+      if(ly<M.t+12)ly=ax.Y(yv)+20;
+      ctx.fillText(fmt(yv,3),lx,ly);
+      state.yImpulses.forEach(function(imp){
+        drawDelta(p,ax,imp.t0,imp.w,C.prod,deltaLabel(imp.w),aw.lo,aw.hi);
+      });
+    }
+  }
+
+  function mathSpan(s){
+    return '<bdi class="mono" dir="ltr">'+s+'</bdi>';
+  }
+  function impulseContrib(t){
+    var sum=0;
+    state.xImpulses.forEach(function(imp){sum+=imp.w*hVal(t-imp.t0);});
+    state.hImpulses.forEach(function(imp){sum+=imp.w*xVal(t-imp.t0);});
+    return Math.abs(sum)>0.0005?sum:0;
+  }
+  var capKey="";
+  function updateOutCaption(){
+    var zi=state.graphDomain==="cont"&&state.graphMode==="ode"&&state.ziActive;
+    var key=state.outMode+"|"+state.graphDomain+"|"+(zi?"zi":"rest");
+    if(key===capKey)return;
+    capKey=key;
+    var S=sym();
+    if(state.outMode==="product"){
+      el("out-cap").innerHTML=isDisc()
+        ?"המכפלה "+mathSpan(S.prod)+" — סכום הגבעולים הוא "+mathSpan(S.y)
+        :zi
+        ?"המכפלה "+mathSpan(S.prod)+
+         " — השטח הצבוע הוא תגובת מצב־האפס, וב־"+mathSpan(S.y)+
+         " מתווספת גם תגובת הכניסה־אפס"
+        :"המכפלה "+mathSpan(S.prod)+" — השטח הצבוע הוא "+mathSpan(S.y);
+      cvOut.setAttribute("aria-label",isDisc()
+        ?"גרף המכפלה לפי k, סכום הגבעולים הוא היציאה"
+        :"גרף המכפלה והשטח שמתחתיה");
+    }else{
+      el("out-cap").innerHTML=mathSpan(S.y)+" נבנית נקודה־נקודה כש־"+
+        mathSpan(S.time)+" מתקדם"+(zi?" — כוללת את תגובת הכניסה־אפס":"");
+      cvOut.setAttribute("aria-label","גרף היציאה y לפי "+S.time);
+    }
+  }
+  function render(){
+    if(!state.xAst||!state.hAst)return;
+    var t=state.t,yv=yAt(t),segs=overlapSegments(t),zi=ziVal(t);
+    updateOutCaption();
+    draw(colors(),segs);
+    var S=sym(),disc=isDisc();
+    var timeStr=disc?String(t).replace("-","−"):fmt(t);
+    el("yval-chip").textContent=S.y+" = "+fmt(yv,3);
+    el("bar-now").textContent=S.time+" = "+timeStr+" · "+S.y+" = "+fmt(yv,3);
+    var slider=el("t-slider");
+    if(document.activeElement!==slider)slider.value=t;
+    var chunks=["<span>זמן "+mathSpan(S.time+" = "+timeStr)+"</span>"];
+    if(segs.length===1){
+      var sg=segs[0],math;
+      if(disc){
+        var kLo=sg.lo+0.5,kHi=sg.hi-0.5;
+        if(kLo<=TAU_MIN&&kHi<TAU_MAX) math="k ≤ "+String(kHi).replace("-","−");
+        else if(kHi>=TAU_MAX&&kLo>TAU_MIN) math="k ≥ "+String(kLo).replace("-","−");
+        else if(kLo===kHi) math="k = "+String(kLo).replace("-","−");
+        else math="k ∈ ["+String(kLo).replace("-","−")+", "+
+                  String(kHi).replace("-","−")+"]";
+      }
+      else if(sg.lo<=TAU_MIN+0.001&&sg.hi<TAU_MAX-0.001) math="τ ≤ "+fmt(sg.hi);
+      else if(sg.hi>=TAU_MAX-0.001&&sg.lo>TAU_MIN+0.001) math="τ ≥ "+fmt(sg.lo);
+      else math="τ ∈ ["+fmt(sg.lo)+", "+fmt(sg.hi)+"]";
+      chunks.push("<span>חפיפה "+mathSpan(math)+"</span>");
+    }else if(segs.length>1){
+      chunks.push("<span>חפיפה בכמה קטעים</span>");
+    }else if(impulseContrib(t)!==0){
+      chunks.push("<span>היציאה באה מההלם</span>");
+    }else if(Math.abs(zi)>0.0005){
+      chunks.push("<span>אין חפיפה</span>");
+    }else if(Math.abs(yv)>0.0005){
+      chunks.push("<span>החפיפה מחוץ לחלון הגרף</span>");
+    }else{
+      chunks.push("<span>אין חפיפה</span>");
+    }
+    if(state.yImpulses.length){
+      var expr=joinSigned(state.yImpulses.map(function(imp){
+        return {sign:imp.w<0?-1:1,body:impulseBody(Math.abs(imp.w),imp.t0)};
+      }));
+      chunks.push("<span>הלם ביציאה "+mathSpan(expr)+"</span>");
+    }
+    if(Math.abs(zi)>0.0005)
+      chunks.push("<span>תגובת כניסה־אפס "+mathSpan(fmt(zi,3))+"</span>");
+    chunks.push("<span>יציאה "+mathSpan(S.y+" = "+fmt(yv,3))+"</span>");
+    el("status").innerHTML=chunks.join("");
+  }
+
+  function setT(t){
+    if(isDisc())t=Math.round(t);
+    state.t=Math.max(T_MIN,Math.min(T_MAX,t));
+    render();
+  }
+
+  /* ================= errors: never a dead end =================
+     An error never disables or rewrites a field. The text stays exactly
+     as typed and editable, the message updates or clears the moment
+     the text is fixed, and the graphs keep showing the last valid
+     system until a new valid one replaces it. Text typed into the
+     wrong system field (an ODE in the h(t) field, an h(t) expression
+     in the ODE field) is moved to the mode it belongs to instead of
+     failing with an unknown-character error. */
+  var debounce=null,noticeTimer=null;
+  var lastValidExpr={x:"u(t)-u(t-2)",h:"e^(-t)*u(t)",ode:"y' + 3y = 2x"};
+  var computeError=null;   // {keys,msg,texts} from the last failed compute
+  var pendingIcError=null; // initial-condition values the graphs reject
+  var transferring=false;  // suppress blur/change while moving text
+  function escapeHtml(s){
+    return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  }
+  function formatError(msg){
+    return escapeHtml(msg).replace(
+      /([A-Za-z][A-Za-z0-9_]*(?:\([^()]*\))?(?:\^[A-Za-z0-9_()+\-*]+)?|\d+(?:\.\d+)?)/g,
+      '<bdi class="mono" dir="ltr">$1</bdi>');
+  }
+  // exact field key: "x" | "h" | "ode"; action adds a recovery button
+  function showFieldError(key,msg,action){
+    var box=el("err-"+key),input=el("expr-"+key);
+    if(msg){
+      box.innerHTML=formatError(msg);
+      if(action){
+        var btn=document.createElement("button");
+        btn.type="button";btn.className="error-action";
+        btn.textContent=action.label;
+        // keep focus in the field on press, so blur/change does not
+        // re-render (and replace) this button before the click lands
+        btn.addEventListener("pointerdown",function(e){e.preventDefault();});
+        btn.addEventListener("click",action.run);
+        box.appendChild(btn);
+      }
+      box.classList.add("show");
+      input.setAttribute("aria-invalid","true");
+    }else{
+      box.innerHTML="";box.classList.remove("show");
+      input.removeAttribute("aria-invalid");
+    }
+    input.disabled=false; // an error must never lock the field
+  }
+  function showError(which,msg){
+    if(which==="both"){showError("x",msg);showError("h",msg);return;}
+    var key=(which==="h"&&state.domain==="cont"&&state.hMode==="ode")?"ode":which;
+    showFieldError(key,msg);
+  }
+  function clearErrors(){
+    ["x","h","ode"].forEach(function(key){showFieldError(key,null);});
+  }
+  function scheduleApply(){
+    clearTimeout(debounce);
+    debounce=setTimeout(function(){applyAll();},350);
+  }
+  function showNotice(msg){
+    var box=el("mode-notice");
+    box.innerHTML=formatError(msg);
+    box.classList.add("show");
+    clearTimeout(noticeTimer);
+    noticeTimer=setTimeout(function(){box.classList.remove("show");},8000);
+  }
+  function hideNotice(){
+    clearTimeout(noticeTimer);
+    el("mode-notice").classList.remove("show");
+  }
+  // y (with derivatives) on one side of "=", x or a derivative on the
+  // other: a differential equation, wherever it was typed. A plain
+  // assignment like y(t) = e^(-t)*u(t) is an expression, not an ODE.
+  function looksLikeOde(text){
+    var s=String(text||"").replace(/[′’`´]/g,"'");
+    var eq=s.indexOf("=");
+    if(eq<0)return false;
+    var lhs=s.slice(0,eq),rhs=s.slice(eq+1);
+    if(!/y/.test(lhs)&&!/dy\s*\/\s*dt/.test(lhs))return false;
+    var rhsHasX=/(^|[^A-Za-z])x(?![A-Za-z])|x'+/.test(rhs);
+    return rhsHasX||/y'+/.test(lhs)||/dy\s*\/\s*dt/.test(lhs);
+  }
+  // an expression in t with no y/x signal terms and no "=": it belongs
+  // in the h(t) field, not in the ODE field. Intermediate typing like
+  // "y' + 3y" (no "=" yet) never matches, so ODE typing is not hijacked.
+  function looksLikeHExpr(text){
+    var s=String(text||"");
+    if(s.indexOf("=")>=0||/y/.test(s))return false;
+    if(/(^|[^A-Za-z])x(?![A-Za-z])|x'+/.test(s))return false;
+    return /(^|[^A-Za-z_])t(?![A-Za-z_])/.test(s)||/δ\s*\(/.test(s);
+  }
+  var ODE_NOTICE="זוהתה משוואה דיפרנציאלית, אז עברנו למצב "+
+    "משוואה דיפרנציאלית. הטקסט עבר איתך לכאן, ואפשר להמשיך "+
+    "לערוך אותו בלי לאבד כלום.";
+  var H_NOTICE="זה נראה כמו ביטוי של h(t), אז עברנו למצב "+
+    "תגובה להלם h(t). הטקסט עבר איתך לכאן, ואפשר להמשיך "+
+    "לערוך אותו בלי לאבד כלום.";
+  // move the typed text to the field/mode it belongs to, restore the
+  // source field to its last valid text (so toggling back is clean),
+  // and put the caret back where it was so typing continues seamlessly
+  function transferText(from,to,notice){
+    var src=el("expr-"+from),dst=el("expr-"+to);
+    var text=src.value;
+    var selStart=src.selectionStart,selEnd=src.selectionEnd;
+    dst.value=text;
+    src.value=lastValidExpr[from]||src.value;
+    showFieldError(from,null);
+    showFieldError(to,null);
+    computeError=null;
+    if(to==="ode"||to==="h")setMode(to==="ode"?"ode":"expr",{apply:false});
+    showNotice(notice);
+    transferring=true;
+    try{dst.focus({preventScroll:true});}catch(e){dst.focus();}
+    try{
+      if(selStart!==null&&selStart!==undefined)
+        dst.setSelectionRange(Math.min(selStart,text.length),
+                              Math.min(selEnd,text.length));
+    }catch(e){}
+    setTimeout(function(){transferring=false;},0);
+    // complete text applies at once; half-typed text waits for a pause
+    // before any error is shown, exactly like ordinary typing
+    if(validateField(to).parsed)applyAll();
+    else scheduleApply();
+  }
+  // returns true when the text was moved to the correct mode
+  function maybeAutoSwitch(key){
+    if(state.domain!=="cont")return false;
+    if(key==="h"&&state.hMode==="expr"&&
+       looksLikeOde(el("expr-h").value)){
+      transferText("h","ode",ODE_NOTICE);
+      return true;
+    }
+    if(key==="ode"&&state.hMode==="ode"&&
+       looksLikeHExpr(el("expr-ode").value)){
+      transferText("ode","h",H_NOTICE);
+      return true;
+    }
+    return false;
+  }
+  // validate one field's current text without touching the graphs:
+  // {parsed} when valid, {msg,action} when not
+  function validateField(key){
+    var text=el("expr-"+key).value;
+    var V=state.domain==="disc"?"n":"t";
+    if(key==="x"&&looksLikeOde(text))
+      return {msg:"זו משוואה דיפרנציאלית, והיא שייכת למערכת, "+
+                  "לא לכניסה. בכניסה כותבים ביטוי כמו u(t).",
+              action:{label:"העבר את המשוואה למערכת",
+                      run:function(){transferText("x","ode",ODE_NOTICE);}}};
+    if(key==="h"&&looksLikeOde(text)){
+      if(state.domain==="disc")
+        return {msg:"זו משוואה דיפרנציאלית, והיא שייכת למערכת "+
+                    "רציפה. עבור למעלה ל״רציפה t״ ואז ל״משוואה "+
+                    "דיפרנציאלית״, או כתוב כאן ביטוי h[n]. "+
+                    "הטקסט נשאר בשדה, אפשר גם למחוק ולכתוב מחדש."};
+      return {msg:"זו משוואה דיפרנציאלית, לא ביטוי h(t).",
+              action:{label:"עבור למשוואה דיפרנציאלית עם הטקסט הזה",
+                      run:function(){transferText("h","ode",ODE_NOTICE);}}};
+    }
+    if(key==="ode"&&looksLikeHExpr(text))
+      return {msg:"זה נראה כמו ביטוי h(t), לא משוואה דיפרנציאלית.",
+              action:{label:"עבור לתגובה להלם h(t) עם הטקסט הזה",
+                      run:function(){transferText("ode","h",H_NOTICE);}}};
+    try{
+      return {parsed:key==="ode"?parseOde(text):parseExpression(text,V)};
+    }catch(e){
+      if(key==="ode"&&text.indexOf("=")<0){
+        // a constant/parameter expression has no t to auto-detect by,
+        // but it can still be offered a way over instead of a dead end
+        try{
+          parseExpression(text,"t");
+          return {msg:"במשוואה דיפרנציאלית צריך סימן = , למשל "+
+                      "y' + 3y = 2x. אם זה ביטוי h(t), אפשר "+
+                      "לעבור איתו למצב תגובה להלם.",
+                  action:{label:"עבור לתגובה להלם h(t) עם הטקסט הזה",
+                          run:function(){transferText("ode","h",H_NOTICE);}}};
+        }catch(e2){}
+      }
+      return {msg:e.message};
+    }
+  }
+  // re-derive the expression fields' errors from their current text,
+  // so an unrelated control (parameter, initial condition) succeeding
+  // never silently clears an error whose text is still invalid
+  function refreshFieldErrors(){
+    var sysKey=(state.domain==="cont"&&state.hMode==="ode")?"ode":"h";
+    ["x",sysKey].forEach(function(key){
+      var v=validateField(key);
+      if(v.msg){showFieldError(key,v.msg,v.action);return;}
+      if(computeError&&computeError.keys.indexOf(key)>=0&&
+         computeError.texts[key]===el("expr-"+key).value){
+        showFieldError(key,computeError.msg);return;
+      }
+      showFieldError(key,null);
+    });
+    if(pendingIcError&&sysKey==="ode"&&
+       !el("err-ode").classList.contains("show"))
+      showFieldError("ode",pendingIcError);
+  }
+  /* ================= final output formula y(t) / y[n] =================
+     The total output: zero-state convolution plus the zero-input
+     response when initial conditions were entered. A closed form is
+     shown whenever one is at hand: an impulse input brings out shifted
+     copies of h (merged coefficient by coefficient with the zero-input
+     response for a single impulse at zero in ODE mode), an impulse
+     system brings out shifted copies of x, and impulse against impulse
+     is an impulse. Otherwise the convolution itself is shown, with the
+     zero-input formula appended when there is one. */
+  function isZeroAst(node){
+    if(!node)return true;
+    if(node.kind==="num")return Math.abs(node.v)<1e-12;
+    if(node.kind==="neg")return isZeroAst(node.a);
+    if(node.kind==="bin"){
+      if(node.op==="*")return isZeroAst(node.l)||isZeroAst(node.r);
+      if(node.op==="/")return isZeroAst(node.l);
+      if(node.op==="+"||node.op==="-")
+        return isZeroAst(node.l)&&isZeroAst(node.r);
+    }
+    return false;
+  }
+  function hasTopLevelOp(s){
+    var depth=0,i;
+    for(i=0;i<s.length;i++){
+      if(s[i]==="(")depth++;
+      else if(s[i]===")")depth--;
+      else if(depth===0&&(s.substr(i,3)===" + "||s.substr(i,3)===" − "))
+        return true;
+    }
+    return false;
+  }
+  function joinExprs(list){ // expression strings, each may start with −
+    if(list.length===1)return list[0];
+    return joinSigned(list.map(function(expr){
+      var sign=expr[0]==="−"?-1:1;
+      var body=sign<0?expr.slice(1):expr;
+      if(hasTopLevelOp(body))body="("+body+")";
+      return {sign:sign,body:body};
+    }));
+  }
+  function shiftedFn(name,disc,t0){
+    var inner=(disc?"n":"t")+(Math.abs(t0)<1e-9?""
+      :t0>0?"−"+trimNum(t0):"+"+trimNum(-t0));
+    return name+(disc?"["+inner+"]":"("+inner+")");
+  }
+  function impulseCopies(list,name,disc){
+    return joinSigned(list.map(function(imp){
+      return {sign:imp.w<0?-1:1,
+              body:coeffStr(Math.abs(imp.w),true)+
+                   shiftedFn(name,disc,imp.t0)};
+    }));
+  }
+  function scaleTerms(terms,w){
+    return terms.map(function(tm){
+      return tm.type==="real"
+        ?{type:"real",p:tm.p,c:tm.c*w}
+        :{type:"complex",alpha:tm.alpha,beta:tm.beta,
+          C:tm.C*w,S:tm.S*w};
+    });
+  }
+  function mergeTerms(a,b){ // add modal terms coefficient by coefficient
+    var out=scaleTerms(a,1);
+    b.forEach(function(tm){
+      var found=null;
+      out.forEach(function(o){
+        if(o.type!==tm.type)return;
+        if(tm.type==="real"&&Math.abs(o.p-tm.p)<1e-9)found=o;
+        if(tm.type==="complex"&&Math.abs(o.alpha-tm.alpha)<1e-9&&
+           Math.abs(o.beta-tm.beta)<1e-9)found=o;
+      });
+      if(!found)out.push(scaleTerms([tm],1)[0]);
+      else if(tm.type==="real")found.c+=tm.c;
+      else{found.C+=tm.C;found.S+=tm.S;}
+    });
+    return out.filter(function(tm){
+      return tm.type==="real"?Math.abs(tm.c)>1e-9
+        :Math.abs(tm.C)>1e-9||Math.abs(tm.S)>1e-9;
+    });
+  }
+  function finalOutput(){
+    var disc=isDisc(),lhs=disc?"y[n] = ":"y(t) = ";
+    var odeMode=!disc&&state.graphMode==="ode";
+    var ziExpr=null;
+    if(odeMode&&state.ziActive)
+      ziExpr=state.ziAnalytic
+        ?(state.ziAnalytic==="0"?null:state.ziAnalytic)
+        :"y_zi(t)"; // repeated poles: computed numerically, no formula
+    function withZi(zs){return ziExpr?joinExprs([zs,ziExpr]):zs;}
+    function ziClause(){
+      if(!ziExpr)return "";
+      var s=", ובסוף מתווספת תגובת הכניסה־אפס מתנאי ההתחלה.";
+      if(ziExpr==="y_zi(t)")
+        s+=" "+mathSpan("y_zi(t)")+" חושבה נומרית מהמשוואה.";
+      return s;
+    }
+    var xZero=!state.xImpulses.length&&isZeroAst(state.xRegAst);
+    var xPure=state.xImpulses.length>0&&isZeroAst(state.xRegAst);
+    var hZero=odeMode
+      ?Math.abs(state.deltaD)<1e-12&&!!state.hTerms&&!state.hTerms.length
+      :!state.hImpulses.length&&isZeroAst(state.hRegAst);
+    var hPure=odeMode
+      ?Math.abs(state.deltaD)>1e-12&&!!state.hTerms&&!state.hTerms.length
+      :state.hImpulses.length>0&&isZeroAst(state.hRegAst);
+
+    if(xZero||hZero){
+      if(ziExpr)
+        return {formula:lhs+ziExpr,
+          note:(xZero?"אין כניסה, אז היציאה היא רק תגובת הכניסה־אפס "+
+                      "מתנאי ההתחלה."
+                     :"התגובה להלם היא אפס, אז נשארת רק תגובת "+
+                      "הכניסה־אפס מתנאי ההתחלה.")+
+               (ziExpr==="y_zi(t)"
+                 ?" "+mathSpan("y_zi(t)")+" חושבה נומרית מהמשוואה.":"")};
+      return {formula:lhs+"0",
+        note:xZero?(odeMode?"אין כניסה, והמערכת מתחילה ממנוחה."
+                           :"אין כניסה.")
+                  :"התגובה להלם היא אפס."};
+    }
+    if(xPure&&hPure){
+      var pairs=disc?[]:state.yImpulses;
+      if(disc)state.xImpulses.forEach(function(xi){
+        state.hImpulses.forEach(function(hj){
+          var t0=xi.t0+hj.t0,found=null;
+          pairs.forEach(function(p){if(p.t0===t0)found=p;});
+          if(found)found.w+=xi.w*hj.w;
+          else pairs.push({t0:t0,w:xi.w*hj.w});
+        });
+      });
+      pairs=pairs.filter(function(p){return Math.abs(p.w)>1e-12;});
+      return {formula:lhs+withZi(impulseCopies(pairs,"δ",disc)),
+        note:"כניסה ומערכת שהן הלמים: היציאה היא הלם במיקום הסכום "+
+             "של שני המיקומים"+ziClause()};
+    }
+    if(xPure){
+      var single=state.xImpulses.length===1?state.xImpulses[0]:null;
+      if(odeMode&&state.hTerms){
+        if(single&&Math.abs(single.t0)<1e-9){
+          var merged=mergeTerms(scaleTerms(state.hTerms,single.w),
+                                ziExpr&&state.ziTerms?state.ziTerms:[]);
+          var rhs=analyticText(single.w*state.deltaD,merged);
+          if(ziExpr&&!state.ziTerms)rhs=joinExprs([rhs,ziExpr]);
+          var unit=Math.abs(single.w-1)<1e-9;
+          return {formula:lhs+rhs,
+            note:ziExpr
+              ?(unit?"כניסת הלם: תגובת מצב־האפס היא "+mathSpan("h(t)")+
+                     " עצמה, והיא חוברה מקדם־מקדם לתגובת הכניסה־אפס "+
+                     "מתנאי ההתחלה."
+                    :"כניסת הלם בעוצמה "+mathSpan(trimNum(single.w))+
+                     ": תגובת מצב־האפס היא "+
+                     mathSpan(trimNum(single.w)+"·h(t)")+
+                     ", והיא חוברה מקדם־מקדם לתגובת הכניסה־אפס "+
+                     "מתנאי ההתחלה.")
+              :(unit?"כניסת הלם: היציאה היא התגובה להלם עצמה."
+                    :"כניסת הלם בעוצמה "+mathSpan(trimNum(single.w))+
+                     ": היציאה היא "+
+                     mathSpan(trimNum(single.w)+"·h(t)")+".")};
+        }
+        var groups=state.xImpulses.map(function(imp){
+          return analyticText(imp.w*state.deltaD,
+                              scaleTerms(state.hTerms,imp.w),imp.t0);
+        });
+        return {formula:lhs+withZi(joinExprs(groups)),
+          note:"כל הלם בכניסה מוציא עותק מוזז של התגובה להלם"+
+               (ziExpr?ziClause():".")};
+      }
+      var unitImp=single&&Math.abs(single.t0)<1e-9&&
+                  Math.abs(single.w-1)<1e-9;
+      return {formula:lhs+withZi(impulseCopies(state.xImpulses,"h",disc)),
+        note:(unitImp?"כניסת הלם: היציאה היא התגובה להלם עצמה"
+                     :"כל הלם בכניסה מוציא עותק מוזז של התגובה להלם")+
+             (ziExpr?ziClause():".")};
+    }
+    if(hPure){
+      return {formula:lhs+withZi(impulseCopies(state.hImpulses,"x",disc)),
+        note:(state.hImpulses.length===1
+               ?"המערכת היא הלם: היציאה היא עותק מוזז של הכניסה"
+               :"כל הלם במערכת מוציא עותק מוזז של הכניסה")+
+             (ziExpr?ziClause():".")};
+    }
+    var zs=disc?"Σ_k x[k]·h[n−k]":"∫ x(τ)·h(t−τ) dτ";
+    return {formula:lhs+withZi(zs),
+      note:ziExpr
+        ?"האינטגרל הוא תגובת מצב־האפס מהכניסה, והמחובר האחרון הוא "+
+         "תגובת הכניסה־אפס מתנאי ההתחלה."+
+         (ziExpr==="y_zi(t)"
+           ?" "+mathSpan("y_zi(t)")+" חושבה נומרית מהמשוואה.":"")
+        :""};
+  }
+  function updateDerived(){
+    var box=el("derived"),ziBox=el("zi-derived"),yBox=el("y-derived");
+    var yf=(state.xAst&&state.yCurve.length)?finalOutput():null;
+    yBox.hidden=!yf;
+    if(yf){
+      el("y-formula").textContent=yf.formula;
+      el("y-note").innerHTML=yf.note||"";
+    }
+    if(state.domain!=="cont"||state.graphDomain!=="cont"||
+       state.hMode!=="ode"||state.graphMode!=="ode"){
+      box.hidden=true;ziBox.hidden=true;return;
+    }
+    box.hidden=false;
+    el("derived-formula").textContent=state.hAnalytic||"";
+    el("derived-text").textContent=state.hAnalytic?"":"חושבה נומרית מהמשוואה";
+    el("delta-note").innerHTML=state.deltaD
+      ?"יש גם הלם בעוצמה "+mathSpan(trimNum(state.deltaD))+" ב־"+
+       mathSpan("t = 0")+", מסומן בחץ בגרף המערכת."
+      :"";
+    ziBox.hidden=!state.ziActive;
+    if(state.ziActive){
+      el("zi-formula").textContent=state.ziAnalytic||"";
+      el("zi-text").textContent=state.ziAnalytic?"":"חושבה נומרית מהמשוואה";
+    }
+    // which initial conditions the equation order actually needs
+    var n=state.odeOrder;
+    el("ic-y0").disabled=n===0;
+    el("ic-y1").disabled=n<2;
+    el("ic-note").innerHTML=
+      n===0?"למשוואה בלי נגזרות אין תנאי התחלה."
+      :n===1?"למשוואה מסדר ראשון צריך רק את "+mathSpan("y(0)")+
+              ". אפס פירושו שהמערכת מתחילה ממנוחה."
+      :n>2?"נגזרות גבוהות מ־"+mathSpan("y'(0)")+
+            " נחשבות אפס. אפס בשני השדות פירושו שהמערכת מתחילה ממנוחה."
+      :"אפס פירושו שהמערכת מתחילה ממנוחה, כמו עד עכשיו. "+
+       "ערך אחר מוסיף ליציאה את תגובת הכניסה־אפס.";
+  }
+
+  /* ================= initial conditions ================= */
+  function applyIc(){
+    function read(id){
+      var v=parseFloat(el(id).value);
+      return isFinite(v)?v:0; // empty field counts as zero
+    }
+    var prev={y0:state.ic.y0,y1:state.ic.y1};
+    state.ic={y0:read("ic-y0"),y1:read("ic-y1")};
+    if(!state.xAst)return;
+    try{
+      computeData();
+    }catch(e){
+      // keep the typed values in the fields so they can be fixed;
+      // only the graphs fall back to the last valid conditions
+      state.ic=prev;
+      pendingIcError=e.message+" תנאי ההתחלה נשארו בשדות, "+
+        "אפשר לתקן אותם והגרפים יתעדכנו.";
+      computeData();updateDerived();render();
+      showFieldError("ode",pendingIcError);
+      return;
+    }
+    pendingIcError=null;
+    refreshFieldErrors();
+    updateDerived();
+    render();
+  }
+  ["ic-y0","ic-y1"].forEach(function(id){
+    el(id).addEventListener("input",applyIc);
+    el(id).addEventListener("change",function(){
+      if(el(id).value.trim()==="")el(id).value="0";
+      applyIc();
+    });
+  });
+
+  /* ================= parameters ================= */
+  function buildParamControls(){
+    var box=el("params"),rows=el("param-rows");
+    rows.innerHTML="";
+    box.classList.toggle("show",state.paramNames.length>0);
+    state.paramNames.forEach(function(name){
+      var row=document.createElement("div");row.className="param-row";
+      var lab=document.createElement("label");
+      lab.htmlFor="param-"+name;
+      lab.innerHTML="פרמטר "+mathSpan(paramDisplay(name));
+      var range=document.createElement("input");
+      range.type="range";range.id="param-"+name;
+      range.min="-5";range.max="5";range.step="0.05";
+      range.value=state.params[name];
+      range.setAttribute("aria-label","פרמטר "+paramDisplay(name));
+      var num=document.createElement("input");
+      num.type="number";num.min="-5";num.max="5";num.step="0.05";
+      num.value=state.params[name];
+      num.setAttribute("aria-label","ערך פרמטר "+paramDisplay(name));
+      function applyParam(v,fromNum){
+        var prev=state.params[name];
+        state.params[name]=v;
+        try{
+          computeData();
+        }catch(e){
+          // the slider/number keep the attempted value so it can be
+          // moved back into range; the graphs keep the last valid one
+          state.params[name]=prev;
+          computeData();updateDerived();render();
+          showError(e.which||"x",e.message);
+          return;
+        }
+        refreshFieldErrors();
+        if(fromNum)range.value=v;else num.value=v;
+        updateDerived();
+        render();
+      }
+      range.addEventListener("input",function(){
+        applyParam(parseFloat(range.value),false);
+      });
+      num.addEventListener("change",function(){
+        var v=parseFloat(num.value);
+        if(!isFinite(v)){num.value=state.params[name];return;}
+        v=Math.max(-5,Math.min(5,v));
+        num.value=v;
+        applyParam(v,true);
+      });
+      row.appendChild(lab);row.appendChild(range);row.appendChild(num);
+      rows.appendChild(row);
+    });
+  }
+
+  /* ================= domains, ranges, applying expressions ================= */
+  var savedExpr={
+    cont:{x:"u(t)-u(t-2)",h:"e^(-t)*u(t)",ode:"y' + 3y = 2x"},
+    disc:{x:"u[n]-u[n-4]",h:"(0.5)^n*u[n]",ode:"y' + 3y = 2x"}
+  };
+  var savedT={cont:-1,disc:2};
+  var ranges={cont:{min:-2,max:6},disc:{min:-2,max:12}};
+  var pendingT=null;
+  function applyWindow(domain,updateFields){
+    var r=ranges[domain];
+    T_MIN=r.min;T_MAX=r.max;
+    if(domain==="disc"){TAU_MIN=r.min-2;TAU_MAX=r.max+2;}
+    else{TAU_MIN=r.min-1.5;TAU_MAX=r.max+0.5;}
+    var width=T_MAX-T_MIN;
+    DT=width<=16?0.01:width<=32?0.02:0.04;
+    var slider=el("t-slider");
+    slider.min=T_MIN;slider.max=T_MAX;
+    slider.step=domain==="disc"?1:DT;
+    if(updateFields){
+      el("range-min").value=r.min;
+      el("range-max").value=r.max;
+    }
+  }
+  function windowSnapshot(){
+    return {T_MIN:T_MIN,T_MAX:T_MAX,TAU_MIN:TAU_MIN,TAU_MAX:TAU_MAX,DT:DT};
+  }
+  function restoreWindow(w){
+    T_MIN=w.T_MIN;T_MAX=w.T_MAX;TAU_MIN=w.TAU_MIN;TAU_MAX=w.TAU_MAX;DT=w.DT;
+    var slider=el("t-slider");
+    slider.min=T_MIN;slider.max=T_MAX;
+    slider.step=isDisc()?1:DT;
+  }
+
+  function applyAll(opts){
+    opts=opts||{};
+    var sysKey=(state.domain==="cont"&&state.hMode==="ode")?"ode":"h";
+    // text in the wrong system field moves to its mode instead of
+    // erroring; a manual mode-toggle click is exempt so the toggle
+    // itself can never bounce the user back
+    if(!opts.noAutoSwitch&&maybeAutoSwitch(sysKey))return;
+    var px=null,ph=null,ode=null,ok=true;
+    var vx=validateField("x");
+    if(vx.msg){showFieldError("x",vx.msg,vx.action);ok=false;}
+    else{px=vx.parsed;showFieldError("x",null);}
+    var vs=validateField(sysKey);
+    if(vs.msg){showFieldError(sysKey,vs.msg,vs.action);ok=false;}
+    else{
+      if(sysKey==="ode")ode=vs.parsed;else ph=vs.parsed;
+      showFieldError(sysKey,null);
+    }
+    if(!ok){
+      computeError=null;
+      updateDerived();
+      return; // keep the last valid system and graphs on screen
+    }
+    var sysParams=ode?ode.params:ph.params;
+    var names=px.params.slice();
+    sysParams.forEach(function(n){if(names.indexOf(n)<0)names.push(n);});
+    var params={};
+    names.forEach(function(n){
+      params[n]=(state.params[n]!==undefined)?state.params[n]:1;
+    });
+    var prev={xAst:state.xAst,hAst:state.hAst,ode:state.ode,
+              graphMode:state.graphMode,graphDomain:state.graphDomain,
+              paramNames:state.paramNames,params:state.params,
+              win:windowSnapshot(),t:state.t};
+    state.xAst=px.ast;
+    if(ode)state.ode=ode;else state.hAst=ph.ast;
+    state.graphMode=ode?"ode":"expr";
+    state.graphDomain=state.domain;
+    state.paramNames=names;state.params=params;
+    // do not rewrite the range fields here: a half-typed range the
+    // user is still fixing must survive an expression edit
+    applyWindow(state.domain,false);
+    if(pendingT!==null){state.t=pendingT;pendingT=null;}
+    state.t=Math.max(T_MIN,Math.min(T_MAX,isDisc()?Math.round(state.t):state.t));
+    try{
+      computeData();
+    }catch(e){
+      state.xAst=prev.xAst;state.hAst=prev.hAst;state.ode=prev.ode;
+      state.graphMode=prev.graphMode;state.graphDomain=prev.graphDomain;
+      state.paramNames=prev.paramNames;state.params=prev.params;
+      state.t=prev.t;
+      restoreWindow(prev.win);
+      buildParamControls();
+      if(state.xAst){computeData();updateDerived();render();}
+      // the typed text stays in the field, editable; the error is
+      // tied to it so fixing the text clears it at once
+      var which=e.which||"x";
+      computeError={
+        keys:which==="both"?["x",sysKey]
+             :[which==="h"?sysKey:which],
+        msg:e.message+" הגרפים מראים בינתיים את המערכת התקפה "+
+            "האחרונה, ואפשר לתקן את הטקסט בשדה.",
+        texts:{x:el("expr-x").value,h:el("expr-h").value,
+               ode:el("expr-ode").value}
+      };
+      computeError.keys.forEach(function(key){
+        showFieldError(key,computeError.msg);
+      });
+      return;
+    }
+    computeError=null;
+    lastValidExpr.x=el("expr-x").value;
+    lastValidExpr[sysKey]=el("expr-"+sysKey).value;
+    clearErrors();
+    if(pendingIcError&&sysKey==="ode")
+      showFieldError("ode",pendingIcError);
+    buildParamControls();
+    updateDerived();
+    render();
+  }
+  function setMode(mode,opts){
+    opts=opts||{};
+    state.hMode=mode;
+    document.querySelectorAll(".mode-btn").forEach(function(btn){
+      btn.setAttribute("aria-pressed",btn.dataset.mode===mode?"true":"false");
+    });
+    el("panel-h").hidden=mode!=="expr";
+    el("panel-ode").hidden=mode!=="ode";
+    if(opts.apply===false)return;
+    hideNotice();
+    clearTimeout(debounce);
+    applyAll({noAutoSwitch:true});
+  }
+  document.querySelectorAll(".mode-btn").forEach(function(btn){
+    btn.addEventListener("click",function(){setMode(btn.dataset.mode);});
+  });
+
+  function updateDomainUI(){
+    var disc=state.domain==="disc";
+    document.querySelectorAll(".domain-btn").forEach(function(btn){
+      btn.setAttribute("aria-pressed",
+        btn.dataset.domain===state.domain?"true":"false");
+    });
+    el("flow-x").textContent=disc?"x[n]":"x(t)";
+    el("flow-h").textContent=disc?"h[n]":"h(t)";
+    el("flow-y").textContent=disc?"y[n]":"y(t)";
+    el("formula-main").innerHTML=disc
+      ?'y[n] = <span class="int"><span>Σ</span><span class="lims"><span>∞</span>'+
+       '<span>−∞</span></span></span> x[k]·h[n−k]'
+      :'y(t) = <span class="int"><span>∫</span><span class="lims"><span>∞</span>'+
+       '<span>−∞</span></span></span> x(τ)·h(t−τ) dτ';
+    el("eq-x").textContent=disc?"x[n] =":"x(t) =";
+    el("eq-h").textContent=disc?"h[n] =":"h(t) =";
+    el("expr-x").setAttribute("aria-label",
+      disc?"ביטוי הכניסה x של n":"ביטוי הכניסה x של t");
+    el("expr-h").setAttribute("aria-label",
+      disc?"ביטוי המערכת h של n":"ביטוי המערכת h של t");
+    el("sys-toggle").hidden=disc;
+    el("panel-h").hidden=!disc&&state.hMode!=="expr";
+    el("panel-ode").hidden=disc||state.hMode!=="ode";
+    el("guide-cont").hidden=disc;
+    el("guide-disc").hidden=!disc;
+    el("guide-example").textContent=disc?"(0.5)^n*u[n]":"e^(-2t)*u(t)";
+    el("name-x").textContent=disc?"x[k]":"x(τ)";
+    el("name-h").textContent=disc?"h[n−k]":"h(t−τ)";
+    el("cap-x").innerHTML=disc
+      ?"האות על ציר "+mathSpan("k")
+      :"האות על ציר "+mathSpan("τ");
+    el("cap-h").innerHTML=disc
+      ?"הפוכה, וזזה כש־"+mathSpan("n")+" גדל"
+      :"הפוכה, ומחליקה כש־"+mathSpan("t")+" גדל";
+    el("cv-x").setAttribute("aria-label",
+      disc?"גרף גבעולים של הכניסה לפי k":"גרף הכניסה לפי טאו");
+    el("cv-h").setAttribute("aria-label",
+      disc?"גרף גבעולים של המערכת ההפוכה והמוזזת לפי k"
+          :"גרף המערכת ההפוכה והמחליקה לפי טאו");
+    el("tab-product-label").textContent=disc?"x[k]·h[n−k]":"x(τ)·h(t−τ)";
+    el("tab-y-label").textContent=disc?"y[n] = Σ x[k]·h[n−k]"
+                                      :"y(t) = ∫ x(τ)·h(t−τ) dτ";
+    el("tab-product").setAttribute("aria-label",
+      disc?"המכפלה x[k] כפול h[n−k]":"המכפלה x(τ) כפול h(t−τ)");
+    el("tab-y").setAttribute("aria-label",
+      disc?"היציאה y[n] שווה לסכום של x[k] כפול h[n−k] על k"
+          :"היציאה y(t) שווה לאינטגרל של x(τ) כפול h(t−τ) לפי τ");
+    el("range-title").textContent=disc?"טווח זמן בדיד":"טווח זמן";
+    el("range-var1").textContent=disc?"n":"t";
+    el("range-min").setAttribute("aria-label",
+      disc?"תחילת טווח n":"תחילת טווח הזמן");
+    el("range-max").setAttribute("aria-label",
+      disc?"סוף טווח n":"סוף טווח הזמן");
+    el("bar-label").innerHTML=disc
+      ?"הזמן הבדיד "+mathSpan("n"):"הזמן "+mathSpan("t");
+    el("t-slider").setAttribute("aria-label",disc?"הזמן הבדיד n":"הזמן t");
+    capKey=""; // captions follow the domain too
+  }
+  function setDomain(domain){
+    if(domain===state.domain)return;
+    stopPlay();
+    savedExpr[state.domain]={x:el("expr-x").value,h:el("expr-h").value,
+                             ode:el("expr-ode").value};
+    savedT[state.domain]=state.t;
+    state.domain=domain;
+    el("expr-x").value=savedExpr[domain].x;
+    el("expr-h").value=savedExpr[domain].h;
+    el("expr-ode").value=savedExpr[domain].ode;
+    el("range-min").value=ranges[domain].min;
+    el("range-max").value=ranges[domain].max;
+    showRangeError(null);
+    hideNotice();
+    pendingT=savedT[domain];
+    clearTimeout(debounce);
+    updateDomainUI();
+    applyAll();
+  }
+  document.querySelectorAll(".domain-btn").forEach(function(btn){
+    btn.addEventListener("click",function(){setDomain(btn.dataset.domain);});
+  });
+
+  /* ================= editable time / n range ================= */
+  function showRangeError(msg){
+    var box=el("range-error");
+    if(msg){
+      box.innerHTML=formatError(msg);box.classList.add("show");
+      el("range-min").setAttribute("aria-invalid","true");
+      el("range-max").setAttribute("aria-invalid","true");
+    }else{
+      box.innerHTML="";box.classList.remove("show");
+      el("range-min").removeAttribute("aria-invalid");
+      el("range-max").removeAttribute("aria-invalid");
+    }
+  }
+  function rangeErrorMsg(){
+    var disc=state.domain==="disc";
+    var min=parseFloat(el("range-min").value);
+    var max=parseFloat(el("range-max").value);
+    if(!isFinite(min)||!isFinite(max))
+      return "צריך למלא את שני קצות הטווח במספרים. "+
+             "הגרפים נשארים בינתיים בטווח האחרון התקף.";
+    if(disc&&(!Number.isInteger(min)||!Number.isInteger(max)))
+      return "במצב בדיד הטווח צריך להיות במספרים שלמים.";
+    if(max<=min)
+      return "סוף הטווח צריך להיות גדול מתחילתו.";
+    if(disc&&max-min<2)
+      return "הטווח צר מדי — צריך לפחות שלושה ערכי n.";
+    if(!disc&&max-min<1)
+      return "הטווח צר מדי — צריך לפחות יחידת זמן אחת בין ההתחלה לסוף.";
+    if(disc&&max-min>60)
+      return "הטווח רחב מדי — עד 60 צעדים.";
+    if(!disc&&max-min>40)
+      return "הטווח רחב מדי — עד 40 יחידות זמן.";
+    var bound=disc?200:100;
+    if(min<-bound||max>bound)
+      return "הטווח צריך להיות בין −"+bound+" ל־"+bound+".";
+    return null;
+  }
+  function applyRange(fromInput){
+    var msg=rangeErrorMsg();
+    if(msg){showRangeError(msg);return;}
+    var min=parseFloat(el("range-min").value);
+    var max=parseFloat(el("range-max").value);
+    showRangeError(null);
+    var prevRange=ranges[state.domain];
+    ranges[state.domain]={min:min,max:max};
+    if(state.graphDomain!==state.domain)return; // applies on next valid edit
+    var prevWin=windowSnapshot(),prevT=state.t;
+    // while typing, never rewrite the fields under the user's caret
+    applyWindow(state.domain,!fromInput);
+    state.t=Math.max(T_MIN,Math.min(T_MAX,isDisc()?Math.round(state.t):state.t));
+    try{
+      computeData();
+    }catch(e){
+      ranges[state.domain]=prevRange;
+      restoreWindow(prevWin);
+      state.t=prevT;
+      // the typed range stays in the fields so it can be fixed;
+      // only the graphs fall back to the last valid window
+      computeData();updateDerived();render();
+      showRangeError(e.message+" הטווח שהוקלד נשאר בשדות, "+
+        "אפשר לתקן אותו והגרפים יתעדכנו.");
+      return;
+    }
+    updateDerived();
+    render();
+  }
+  var rangeTimer=null;
+  ["range-min","range-max"].forEach(function(id){
+    el(id).addEventListener("input",function(){
+      var msg=rangeErrorMsg();
+      if(!msg)showRangeError(null); // fixed: clear at once
+      else if(el("range-error").classList.contains("show"))
+        showRangeError(msg);        // fixing: update at once
+      clearTimeout(rangeTimer);
+      rangeTimer=setTimeout(function(){applyRange(true);},350);
+    });
+    el(id).addEventListener("change",function(){
+      clearTimeout(rangeTimer);applyRange(false);
+    });
+    el(id).addEventListener("keydown",function(e){
+      if(e.key==="Enter"){clearTimeout(rangeTimer);applyRange(false);}
+    });
+  });
+
+  ["x","h","ode"].forEach(function(key){
+    var input=el("expr-"+key);
+    input.addEventListener("input",function(){
+      // an ODE in the h(t) field (or an h(t) expression in the ODE
+      // field) moves to its mode immediately, text and caret included
+      if(maybeAutoSwitch(key))return;
+      if(el("err-"+key).classList.contains("show")){
+        // fixing an error: the message updates or clears right now,
+        // on this keystroke, not after a pause
+        var v=validateField(key);
+        if(v.msg){
+          showFieldError(key,v.msg,v.action);
+          scheduleApply();
+        }else{
+          clearTimeout(debounce);
+          applyAll();
+        }
+        return;
+      }
+      // fresh typing: wait for a pause before showing a new error,
+      // so half-typed expressions do not flash warnings
+      scheduleApply();
+    });
+    input.addEventListener("change",function(){
+      if(transferring)return; // blur caused by moving the text itself
+      clearTimeout(debounce);
+      if(!maybeAutoSwitch(key))applyAll();
+    });
+    input.addEventListener("keydown",function(e){
+      if(e.key==="Enter"){
+        clearTimeout(debounce);
+        if(!maybeAutoSwitch(key))applyAll();
+      }
+    });
+  });
+  document.querySelectorAll(".guide-fill").forEach(function(btn){
+    btn.addEventListener("click",function(){
+      var target=btn.dataset.target;
+      var input=el("expr-"+target);
+      input.value=btn.dataset.expr;
+      clearTimeout(debounce);
+      if(state.domain==="disc")applyAll();
+      else if(target==="ode"&&state.hMode!=="ode")setMode("ode");
+      else if(target==="h"&&state.hMode!=="expr")setMode("expr");
+      else applyAll();
+      input.classList.add("flash");
+      setTimeout(function(){input.classList.remove("flash");},900);
+      var reduce=window.matchMedia&&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      input.scrollIntoView({behavior:reduce?"auto":"smooth",block:"nearest"});
+    });
+  });
+
+  /* ================= output tabs ================= */
+  document.querySelectorAll(".out-tab").forEach(function(tab){
+    tab.addEventListener("click",function(){
+      state.outMode=tab.dataset.mode;
+      document.querySelectorAll(".out-tab").forEach(function(other){
+        other.setAttribute("aria-pressed",other===tab?"true":"false");
+      });
+      updateOutCaption();
+      render();
+    });
+  });
+
+  /* ================= play / slider / drag ================= */
+  var rafId=null,lastTs=null;
+  var playBtn=el("play"),playIcon=el("play-icon");
+  function setPlayUI(){
+    playIcon.innerHTML=state.playing
+      ?"<path d=\"M6 4.5h4v15H6zM14 4.5h4v15h-4z\"/>"
+      :"<path d=\"M7 4.5v15l13-7.5z\"/>";
+    playBtn.setAttribute("aria-label",state.playing?"השהה את תנועת הזמן":"נגן את תנועת הזמן");
+  }
+  function stopPlay(){
+    state.playing=false;lastTs=null;
+    if(rafId)cancelAnimationFrame(rafId);
+    rafId=null;setPlayUI();
+  }
+  var playAcc=0;
+  function step(ts){
+    if(!state.playing)return;
+    if(lastTs===null)lastTs=ts;
+    var dt=(ts-lastTs)/1000;lastTs=ts;
+    if(isDisc()){
+      // step by step: one integer at a time
+      playAcc+=dt;
+      var interval=Math.min(0.5,Math.max(0.18,7/(T_MAX-T_MIN)));
+      if(playAcc>=interval){
+        playAcc=0;
+        if(state.t>=T_MAX){stopPlay();return;}
+        setT(state.t+1);
+        if(state.t>=T_MAX){stopPlay();return;}
+      }
+      rafId=requestAnimationFrame(step);
+      return;
+    }
+    var speed=Math.max(0.65,(T_MAX-T_MIN)/15);
+    var nt=state.t+dt*speed;
+    if(nt>=T_MAX){setT(T_MAX);stopPlay();return;}
+    setT(nt);
+    rafId=requestAnimationFrame(step);
+  }
+  playBtn.addEventListener("click",function(){
+    if(state.playing){stopPlay();return;}
+    if(state.t>=T_MAX-1e-6)setT(T_MIN);
+    state.playing=true;lastTs=null;playAcc=0;setPlayUI();
+    rafId=requestAnimationFrame(step);
+  });
+  el("t-slider").addEventListener("input",function(){
+    stopPlay();setT(parseFloat(this.value));
+  });
+  function dragRelative(cv){
+    var startX=null,startT=null;
+    cv.addEventListener("pointerdown",function(e){
+      startX=e.clientX;startT=state.t;stopPlay();
+      cv.setPointerCapture(e.pointerId);
+    });
+    cv.addEventListener("pointermove",function(e){
+      if(startX===null)return;
+      var pw=cv.clientWidth-M.l-M.r,aw=axisWindow();
+      setT(startT+(e.clientX-startX)/pw*(aw.hi-aw.lo));
+    });
+    ["pointerup","pointercancel"].forEach(function(ev){
+      cv.addEventListener(ev,function(){startX=null;});
+    });
+  }
+  dragRelative(cvX);dragRelative(cvH);
+  (function(){
+    var startX=null,startT=null,dragging=false;
+    function toT(e){
+      var r=cvOut.getBoundingClientRect();
+      var pw=r.width-M.l-M.r,aw=axisWindow();
+      return aw.lo+((e.clientX-r.left-M.l)/pw)*(aw.hi-aw.lo);
+    }
+    cvOut.addEventListener("pointerdown",function(e){
+      stopPlay();cvOut.setPointerCapture(e.pointerId);
+      if(state.outMode==="y"){dragging=true;setT(toT(e));}
+      else{startX=e.clientX;startT=state.t;}
+    });
+    cvOut.addEventListener("pointermove",function(e){
+      if(state.outMode==="y"){if(dragging)setT(toT(e));}
+      else if(startX!==null){
+        var pw=cvOut.clientWidth-M.l-M.r,aw=axisWindow();
+        setT(startT+(e.clientX-startX)/pw*(aw.hi-aw.lo));
+      }
+    });
+    ["pointerup","pointercancel"].forEach(function(ev){
+      cvOut.addEventListener(ev,function(){startX=null;dragging=false;});
+    });
+  })();
+
+  // the shared left margin is measured in the mono font; redraw once it
+  // arrives so the measurement matches the labels actually drawn
+  if(document.fonts&&document.fonts.ready)
+    document.fonts.ready.then(function(){render();});
+  var resizeTimer=null;
+  window.addEventListener("resize",function(){
+    clearTimeout(resizeTimer);
+    resizeTimer=setTimeout(render,60);
+  });
+  if(window.matchMedia){
+    var mq=window.matchMedia("(prefers-color-scheme: dark)");
+    if(mq.addEventListener)mq.addEventListener("change",render);
+  }
+
+  applyAll();
+  setPlayUI();
+})();
+</script>
+</body>
+</html>
